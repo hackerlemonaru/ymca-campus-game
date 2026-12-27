@@ -57,18 +57,11 @@ const ORDER: QualityTier[] = ['high', 'balanced', 'fast'];
  * the only rung that drops below the device pixel ratio, and only ever when asked for. */
 const DPR_CAP: Record<QualityTier, number> = { high: 2, balanced: 1.5, fast: 1 };
 
-/** Shadow map edge, in texels. Re-allocating one is cheap and only happens on a tier change. */
-/* The shadow camera is 860 m across, so at 3072 px one texel was 0.28 m: a palm trunk's
- * shadow was thinner than a texel and simply went missing, and every edge was a staircase.
- * Textures cost memory, not frame time, and the map is drawn once and frozen — so the high
- * tier takes a 2.5 cm texel and the tiers below step down rather than the whole ladder
- * dropping. */
-const SHADOW_SIZE: Record<QualityTier, number> = { high: 4096, balanced: 3072, fast: 2048 };
-
 interface Deps {
   renderer: THREE.WebGLRenderer;
   postFx: PostFX | null;
-  sun: THREE.DirectionalLight;
+  /** The sun. The governor owns its shadow map size and whether it casts at all. */
+  sun?: THREE.DirectionalLight;
 }
 
 export class AdaptiveQuality {
@@ -92,18 +85,26 @@ export class AdaptiveQuality {
   /** When set, the pixel ratio is pinned to this instead of being derived from the tier. */
   private fixedDpr: number | null = null;
 
-  /** When set, the shadow map edge is pinned and the tier ladder cannot resize it.
+  /**
+   * THE TARGET IS 30 fps, NOT 60, and that is a deliberate change.
    *
-   * The map is reallocated on every tier change, and a 4096 -> 2048 drop takes the texel
-   * from 9 cm to 19 cm. On a large flat pale roof at a low sun that is exactly the regime
-   * where the depth comparison fails per texel and prints a grid of pale dashes, so on a
-   * machine that wanders between tiers the artefact appears and disappears with load.
-   * Pinning removes that variable from the equation. */
-  private fixedShadow: number | null = null;
+   * This is an open-world architecture scene with per-pixel post-processing. Holding 60
+   * meant stepping down to a tier that visibly gave up the picture, which the user rejected
+   * — correctly. 30 fps is a stable, console-like rate, and at 30 the scene can keep its
+   * resolution, its shutters and its shadows. `?fps=60` moves the target if a machine can
+   * genuinely afford it.
+   */
+  private targetFps: number;
 
-  constructor(deps: Deps, start: QualityTier = 'high', fixedDpr: number | null = null) {
+  constructor(
+    deps: Deps,
+    start: QualityTier = 'high',
+    fixedDpr: number | null = null,
+    targetFps = 30
+  ) {
     this.deps = deps;
     this.fixedDpr = fixedDpr;
+    this.targetFps = THREE.MathUtils.clamp(targetFps, 24, 144);
     this.apply(start);
   }
 
@@ -133,27 +134,31 @@ export class AdaptiveQuality {
     this.windowStart = now;
 
     const i = ORDER.indexOf(this.tier);
-
     this.lastMedian = +median.toFixed(1);
-    // Fractions of a frame this slow are dominated by the clock's own clamp; step down.
-    if (median > 90) this.ceiling = ORDER[Math.min(ORDER.length - 1, i + 1)];
-    // The governor's automatic range is high <-> balanced. 'fast' exists, and is better than
-    // a stutter on a weak machine, but it has to be asked for (__ymcaWorld.quality('fast')).
-    if (fps < 45 && i < ORDER.length - 2) {
-      // Step down one rung and remember that this rung was unaffordable, so the climb back
-      // up stops here instead of re-entering the same bad state.
+
+    /* The budget, with margins on both sides so the tier cannot oscillate:
+     *   step DOWN above 1.2x the frame budget  (40 ms at 30 fps)
+     *   step UP   below 0.72x the budget       (24 ms at 30 fps, i.e. 42 fps of headroom)
+     * The dead band between the two is what stops a machine that sits exactly on the
+     * target from flapping between rungs every window. */
+    const budget = 1000 / this.targetFps;
+    void fps;
+
+    if (median > budget * 1.2 && i < ORDER.length - 1) {
+      // Remember that this rung was unaffordable, so the climb back stops here instead of
+      // re-entering the same bad state.
       this.ceiling = this.tier;
       this.goodWindows = 0;
       this.apply(ORDER[i + 1]);
       return;
     }
 
-    if (fps > 58 && i > 0) {
+    if (median < budget * 0.72 && i > 0) {
       this.goodWindows += 1;
-      if (this.goodWindows >= 3) {
+      if (this.goodWindows >= 2) {
         const up = ORDER[i - 1];
         // Only climb if this rung was never proven too slow on this machine.
-        if (ORDER.indexOf(up) <= ORDER.indexOf(this.ceiling) - 0) {
+        if (ORDER.indexOf(up) <= ORDER.indexOf(this.ceiling)) {
           this.goodWindows = 0;
           this.apply(up);
         }
@@ -178,7 +183,7 @@ export class AdaptiveQuality {
 
   private apply(tier: QualityTier): void {
     this.tier = tier;
-    const { renderer, postFx, sun } = this.deps;
+    const { renderer, postFx } = this.deps;
 
     // ---- Resolution ------------------------------------------------------------
     // The single biggest lever, because every pass below is per pixel. A page that asks for
@@ -207,30 +212,30 @@ export class AdaptiveQuality {
     // Bloom and SMAA live in the composer's passes, which have their own quality ladder.
     postFx?.applyTier(tier === 'high' ? 'high' : tier === 'balanced' ? 'medium' : 'low');
 
-    // ---- Shadows ----------------------------------------------------------------
-    const shadowEdge = this.fixedShadow ?? SHADOW_SIZE[tier];
-    sun.shadow.mapSize.set(shadowEdge, shadowEdge);
-    // A shadow map cannot be resized in place: drop the allocated map so the renderer
-    // builds a fresh one at the new size on the next frame.
-    if (sun.shadow.map) {
-      sun.shadow.map.dispose();
-      sun.shadow.map = null;
+    /* ---- Sun shadow ladder --------------------------------------------------
+     * A shadow pass re-submits every caster inside the box, so it is the most expensive
+     * single option left. It stays ON at high and balanced (that is where most of the
+     * realism lives) at 2048 and 1024, and drops out only on 'fast'. Changing the map size
+     * means the render target has to be reallocated, hence the dispose + needsUpdate —
+     * just setting mapSize leaves the old buffer in place and nothing changes. */
+    const sun = this.deps.sun;
+    if (sun) {
+      const want = tier !== 'fast';
+      if (sun.castShadow !== want) sun.castShadow = want;
+      if (want) {
+        const size = tier === 'high' ? 2048 : 1024;
+        if (sun.shadow.mapSize.x !== size) {
+          sun.shadow.mapSize.set(size, size);
+          sun.shadow.map?.dispose();
+          sun.shadow.map = null;
+        }
+      }
+      renderer.shadowMap.needsUpdate = true;
     }
-    // The map may be frozen (renderer.shadowMap.autoUpdate === false): a disposed map is
-    // reallocated on the next render, and if nobody asks for a redraw the reallocated map is
-    // never filled — which reads as "the sun went out". Ask, every time the size changes.
-    renderer.shadowMap.needsUpdate = true;
-    sun.shadow.needsUpdate = true;
 
     // The composer buffers are sized off the drawing buffer, so they must be re-sized after
     // the pixel ratio changes or every pass renders at the old resolution.
     postFx?.setSize(window.innerWidth, window.innerHeight);
-  }
-
-  /** Pin the shadow map edge (texels) regardless of tier. 0 or negative clears the pin. */
-  public pinShadow(texels: number): void {
-    this.fixedShadow = texels > 0 ? texels : null;
-    this.apply(this.tier);
   }
 
   /** One-line state, for the ?perf=1 overlay and for reading back off a screenshot. */
@@ -239,9 +244,9 @@ export class AdaptiveQuality {
     const info = renderer.info.render;
     const dpr = renderer.getPixelRatio().toFixed(2);
     return (
-      `[quality] ${this.tier}${this.manual ? ' (pinned)' : ''} ` +
-      `${this.fps.toFixed(0)} fps · dpr ${dpr} · ${info.calls} calls · ` +
-      `${(info.triangles / 1000).toFixed(0)}k tris`
+      `[quality] ${this.tier}${this.manual ? ' (pinned)' : ''} target ${this.targetFps} ` +
+      `${this.fps.toFixed(0)} fps (${this.lastMedian} ms) · dpr ${dpr} · ${info.calls} calls · ` +
+      `${(info.triangles / 1000).toFixed(0)}k tris · shadows ${this.deps.sun?.castShadow ? 'on' : 'off'}`
     );
   }
 }

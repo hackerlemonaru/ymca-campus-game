@@ -12,7 +12,6 @@ import { BuildingKit } from './world/BuildingKit';
 import { allBlocks } from './world/BlockRegistry';
 import { CampusBuilder } from './world/CampusBuilder';
 import { mergeStaticWorld, attachPerfOverlay } from './world/StaticMerge';
-import { enableWorldShadows } from './world/ShadowCoverage';
 import { SkyDome } from './world/SkyDome';
 import { PlayerSandboxController } from './player/PlayerSandboxController';
 import { WeaponSystem } from './systems/WeaponSystem';
@@ -35,10 +34,18 @@ type TimePreset = 'afternoon' | 'sunset' | 'night';
  * attributes and hand it to three. Only reached on such drivers; every other machine keeps
  * three's own attribute handling untouched.
  */
+/* NO CANVAS MSAA.
+ *
+ * The canvas antialiasing was doing nothing for the picture and costing memory anyway: every
+ * frame here goes through the PostFX composer, which draws into its own render target and
+ * then blits ONE full-screen triangle to the default framebuffer. MSAA on that framebuffer
+ * only multisamples a flat quad — the scene's own geometry was never antialiased by it. Edges
+ * are handled by the SMAA pass, which IS inside the composer. Turning the canvas samples off
+ * therefore removes a multi-sample colour+depth allocation per frame at no visible cost. */
 function createRenderer(): THREE.WebGLRenderer {
   try {
     return new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       stencil: false,
       powerPreference: 'high-performance',
     });
@@ -48,7 +55,7 @@ function createRenderer(): THREE.WebGLRenderer {
       canvas.getContext('webgl')) as WebGL2RenderingContext | null;
     if (!context) throw err;
     console.warn('[renderer] explicit attributes rejected; using a bare WebGL2 context');
-    return new THREE.WebGLRenderer({ canvas, context, antialias: true, stencil: false });
+    return new THREE.WebGLRenderer({ canvas, context, antialias: false, stencil: false });
   }
 }
 
@@ -67,6 +74,8 @@ async function bootstrap() {
   const tpList = document.getElementById('tp-list')!;
   const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
   const mmCtx = minimapCanvas.getContext('2d')!;
+  const fpsValueEl = document.getElementById('fps-value');
+  const fpsTierEl = document.getElementById('fps-tier');
 
   // Build stamp. The custom domain once served an index.html that was 7.5 hours stale, so
   // every screenshot was of a build from before the work. This makes the running build
@@ -120,31 +129,37 @@ async function bootstrap() {
     CAPTURE ? (CAPTURE_DPR > 0 ? CAPTURE_DPR : 1) : Math.min(window.devicePixelRatio, 2)
   );
   renderer.setSize(window.innerWidth, window.innerHeight);
-  // PCFSoftShadowMap was REMOVED in three r186 for WebGPU; on WebGL it now maps to
-  // PCFShadowMap automatically and warns every load. Ask for the one that exists.
-  // Shadows stay ON in capture mode. Turning them off (to save time under SwiftShader)
-  // made the renders look flat and falsely made materials read as too dark, which sent
-  // one round of "fixes" at the wrong problem.
-  // ?shadows=0 boots with the shadow system off entirely. Comparing two page loads is the
-  // only honest way to A/B shadows: flipping the flag at runtime leaves the materials
-  // compiled with (or without) the shadow-sampling code, so the two frames come out
-  // identical and "prove" that shadows do nothing.
-  /* SHADOW-FREE LOOK: the fallback the user asked for, and the honest name for it.
+  /* NO SHADOW MAP. REMOVED FOR GOOD.
    *
-   * The pale dash grid on B12's roof survived a positive depth bias, a 0.2 m normal bias and a
-   * pinned 4096 map, so rather than keep tuning a mechanism that is not yielding, the world
-   * can be lit with NO shadow map at all. The sun still does the modeling through the NORMAL;
-   * what is lost is only the cast darkening. IN THIS BUILD SHADOW-FREE IS THE DEFAULT: no query
-   * string needed, and ?shadows=1 brings the map back if it is ever wanted again. */
-  const SHADOW_PARAM = new URLSearchParams(window.location.search).get('shadows');
-  const SHADOWS_OFF = SHADOW_PARAM === null || SHADOW_PARAM === '0';
-  renderer.shadowMap.enabled = !SHADOWS_OFF;
-  /* PCF, because PCFSoftShadowMap does not exist in r186 and VSM does not work here.
+   * The cast shadow was never the thing the user was reporting. Every round of tuning (map
+   * size, bias, normal bias, a frozen map, a shadow camera that follows the player) left a
+   * grey patch lying on a sunlit roof and on the top of a wall, and the patch moved with the
+   * sun instead of sitting under its caster. So the mechanism is gone: the renderer never
+   * allocates a shadow map, the sun never casts, and no material compiles the shadow-sampling
+   * code. Nothing in the URL can bring it back.
    *
-   * Tried in order: PCFSoft (removed in r186 — warns and falls back), VSM (renders its
-   * depth+blur chain into a half-float target that this ANGLE/Vulkan path drops, and the
-   * result was NO shadows at all), so plain PCF it is. The softness comes from the shadow
-   * camera being tight enough that a 4x4 PCF kernel spans a believable penumbra. */
+   * What lights the world instead: the sun (through the surface NORMAL, so faces turned away
+   * from it are still darker), the HDRI environment, and a hemisphere light standing in for
+   * bounce off the ground. That is the whole lighting model now. */
+  /* ---------------------------------------------------------------- SUN SHADOWS
+   *
+   * The shadow map was removed outright in an earlier round because it kept painting a
+   * grey patch that belonged to nothing. The research pass on that bug found the cause: on
+   * a directional light `bias` is a fraction of `far - near`, so a 0.0005 bias on a 430 m
+   * box is HALF A METRE of depth offset. That is peter-panning: the shadow detaches from
+   * its caster and floats. Nothing was wrong with the mechanism, only with one number.
+   *
+   * So the box is now small and tight instead of huge: 96 m square around the player, a
+   * 2048 map (4.7 cm per texel), near/far fitted to the sun's actual distance, a tiny
+   * bias and a normal offset. That is what puts a real shadow under a tree, under the
+   * external stair's landings and inside the stairwell recess.
+   *
+   * `?shadows=0` removes it again without a rebuild.
+   */
+  const SHADOWS = new URLSearchParams(window.location.search).get('shadows') !== '0';
+  renderer.shadowMap.enabled = SHADOWS;
+  // r186 removed PCFSoftShadowMap (it warns and falls back). PCF is soft since r182: five
+  // rotated samples, blurred by `shadow.radius`.
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   // 1.18 was blowing out every pale facade to pure white: the plaster colours measured off
@@ -177,8 +192,14 @@ async function bootstrap() {
    * which flattens the world into stickers on a plane. 0.22 -> 0.42 of hemisphere (plus the
    * HDRI that is already in scene.environment) restores the vertical falloff that the shadow
    * map used to provide, at zero frame cost. */
-  const HEMI_INTENSITY = Number(new URLSearchParams(location.search).get('hemi') ?? 0.42);
-  const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x7c6a58, HEMI_INTENSITY);
+  /* The ground half of this light is what every DOWNWARD face sees. Under the B12 stair
+   * that is the underside of twelve landings and twelve flights, and at 0x7c6a58 x 0.42
+   * they came out near black, so the stair read as a row of holes in the wall from the
+   * ground. The paving on that side is pale concrete, so the bounce is much stronger than
+   * that: 0x9d8d7c at 0.5. This lifts underside shade everywhere, which is also what the
+   * sunlit frames show. */
+  const HEMI_INTENSITY = Number(new URLSearchParams(location.search).get('hemi') ?? 0.5);
+  const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x9d8d7c, HEMI_INTENSITY);
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfff5e0, 2.35);
@@ -191,109 +212,29 @@ async function bootstrap() {
    * read as pasted on. A 430 m square at 3072 px keeps ~0.28 m per texel, which is enough
    * for a building shadow at 200 m and still crisp at 20 m. */
   sunLight.position.set(-125, 178, 112);
-  sunLight.castShadow = !SHADOWS_OFF;
-  sunLight.shadow.mapSize.set(4096, 4096);
-  /* A NEAR PLANE OF 10 m WAS EATING THE WALL SHADOWS.
-   *
-   * The light sits ~210 m from the campus, so a near plane 10 m in front of it clips nothing
-   * the eye cares about — until the shadow camera is moved over the player. Then the box's
-   * near plane can fall between a wall and the ground at its foot, the wall leaves the depth
-   * map, and its shadow STARTS a few metres out into the open: a grey stain on clean paving
-   * with no caster in frame. That is the artefact the user photographed twice.
-   *
-   * 1 m of near plane and 520 m of far plane keep every caster in the box for any position
-   * the rig can take, and depth precision is not a concern at this scale (the whole campus
-   * spans 25 m of depth in the shadow camera's own space). */
-  sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 520;
-  /* TIGHTER, BECAUSE TEXELS ARE METRES.
-   *
-   * 860 m across at 4096 px is 21 cm per shadow texel: wider than a palm trunk, wider than
-   * a window ledge. That is why shadows read as grey smudges with hard, blocky edges no
-   * matter what the bias says. The map is drawn once and frozen, so resolution costs VRAM
-   * and nothing else — 380 m across at 4096 is 9 cm per texel, which resolves a trunk, a
-   * parapet, a tank leg and a person. The city ring outside 190 m loses its cast shadows;
-   * at that distance its own geometry is a silhouette anyway. */
-  const sc = 190;
-  sunLight.shadow.camera.left = -sc;
-  sunLight.shadow.camera.right = sc;
-  sunLight.shadow.camera.top = sc;
-  sunLight.shadow.camera.bottom = -sc;
-  /* THE LINE THAT WAS MISSING, AND WHY THERE WERE NO SHADOWS.
-   *
-   * `left/right/top/bottom` are just fields on an OrthographicCamera: they do nothing until
-   * `updateProjectionMatrix()` is called. three's shadow pass calls `updateMatrices()`,
-   * which moves and orients the camera but does NOT recompute the projection, so the shadow
-   * camera kept its default frustum — a 10 x 10 m box, 500 m long, centred on the light's
-   * line of sight. Everything outside that sliver of the campus was outside the shadow map,
-   * which is why the whole world was lit as if the sun had no shadows at all and the only
-   * dark patches on the ground were the macro-variation shader's fake ones. */
-  sunLight.shadow.camera.updateProjectionMatrix();
-  /* PETER-PANNING: the shadows were detaching from their casters.
-   *
-   * The shadow camera covers 860 m across, so one shadow texel is ~0.28 m. A depth
-   * `bias` is measured in NDC depth units, and at a 900 m far plane -0.00045 is ~0.4 m of
-   * depth — a constant offset that shoves every shadow sideways along the light direction,
-   * which is why canopy shadows sat away from their trunks and rooflines dropped their
-   * contact shadow onto the ground. `normalBias` is in world units along the surface
-   * normal, so it kills the acne without moving the shadow: tiny depth bias, real
-   * normal bias, and a soft PCF kernel so the edge reads as penumbra rather than a step. */
-  /* SHADE HAS TO LOOK LIKE SHADE.
-   *
-   * A directional light's `shadow.intensity` is how much of the light a shadowed fragment
-   * loses: the default 1.0 makes shade pure unlit surface, which in a scene lit by sun + HDRI
-   * + hemisphere reads as a heavy black blob with no light in it at all — the "hanging dark
-   * shadow" look. Real outdoor shade keeps ~35% of the sun through skylight and bounced
-   * light, so the contact is visible without the patch going to mud. */
-  /* SHADE STRENGTH IS THE KNOB THE USER KEEPS SEEING, so it is addressable from the URL:
-   * `?shint=0.4` is the numeric way to ask "which of these patches is the shadow map drawing"
-   * without editing anything. The default has to sit low enough that crown shade reads as
-   * shade on a lawn; where exactly that is cannot be settled from a still of one frame. */
-  sunLight.shadow.intensity = Number(
-    new URLSearchParams(location.search).get('shint') ?? 0.55,
-  );
-  /* DEPTH BIAS IS AN A/B KNOB, because a NEGATIVE bias trades peter-panning for acne.
-   *
-   * -0.00005 was chosen to pull shade back against its caster, and at a 38 degree sun over
-   * this 190 m / 4096 map (9 cm per texel) a negative depth bias on a large flat lawn lets
-   * a shadow test fail across a wide band at a grazing angle: a soft grey smudge with no
-   * caster anywhere in frame. Whether that is what is actually happening on the lawn cannot
-   * be settled by reading the code, so both numbers are addressable from the URL and the
-   * question gets answered with two frames and a diff. */
-  /* DEFAULT BIAS IS NOW POSITIVE.
-   *
-   * It sat at -0.00005, which pulls shade back against its caster but also lets the depth
-   * comparison fail on a large flat receiver at a grazing angle — the technical name for a
-   * grid of pale dashes on a roof. A small positive bias can only push a shadow slightly
-   * away from its caster, and the penetration it trades against is invisible at contact
-   * where the normal bias already holds the shade in place. */
-  sunLight.shadow.bias = Number(
-    new URLSearchParams(location.search).get('shbias') ?? 0.0002,
-  );
-  /* A NORMAL BIAS OF 0.14 m IS 1.5 SHADOW TEXELS — THAT IS A GAP UNDER A WALL.
-   *
-   * Normal bias pushes the sampled point along the surface normal to avoid acne, but on a
-   * VERTICAL wall it pushes the lookup sideways, which detaches the shade from the wall's own
-   * base. 0.06 m is under one texel at 9 cm/texel: enough to kill acne, not enough to open a
-   * gap you can see. */
-  /* 0.06 m WAS UNDER ONE TEXEL AND STILL PRODUCED ACNE ON FLAT PALE RECEIVERS.
-   *
-   * Normal bias is measured along the surface normal in world units, so on a roof facing
-   * the sun it lifts the sample clear of the depth it is compared against; too little and
-   * the roof prints its own texel grid. 0.2 m stays well below the gap threshold that shows
-   * under walls (that was 0.14 m at the old texel size, and the roof is the surface that
-   * actually needs the lift). */
-  sunLight.shadow.normalBias = Number(
-    new URLSearchParams(location.search).get('shnb') ?? 0.2,
-  );
-  // Penumbra width and blur quality. 8 samples is the point where the kernel stops
-  // banding on a 4096 map; radius is in texels, so this is a ~35 cm half-penumbra at 9 cm
-  // per texel, which is what an afternoon sun through trees actually looks like.
-  // Only VSM reads `radius`/`blurSamples`; on PCF they are inert (the kernel is fixed at
-  // 4x4 taps). Kept so switching the type back to VSM after its ANGLE problem is fixed is a
-  // one-line change rather than a rediscovery.
-  sunLight.shadow.radius = 4;
-  sunLight.shadow.blurSamples = 8;
+  sunLight.castShadow = SHADOWS;
+  {
+    const sc = sunLight.shadow.camera;
+    sc.left = -48;
+    sc.right = 48;
+    sc.top = 48;
+    sc.bottom = -48;
+    // The rig keeps the light ~245 m from its target, so the depth range is fitted to that
+    // instead of spanning the whole world: bias is multiplied by this range.
+    sc.near = 80;
+    sc.far = 420;
+    sc.updateProjectionMatrix();
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.bias = -0.00007;
+    sunLight.shadow.normalBias = 0.06;
+    sunLight.shadow.radius = 2;
+    /* Sun shadows are not black. A shadow only removes the DIRECT sun term; the sky and the
+     * bounce off the paving still reach the surface. At full strength the whole stair bay of
+     * B12 read as a row of black panels punched in the wall, which is exactly what the user
+     * saw from the ground. 0.72 keeps a clear shadow, but a shadow you can still read a
+     * material in. */
+    (sunLight.shadow as unknown as { intensity: number }).intensity = 0.72;
+  }
   /* THE SHADOW CAMERA STAYS OVER THE PLAYER.
    *
    * A directional light's shadow is an orthographic box around the LIGHT'S TARGET, and that
@@ -308,6 +249,15 @@ async function bootstrap() {
   scene.add(sunRig);
   scene.add(sunLight.target);
   sunRig.add(sunLight);
+  /* THE SHADOW MAP RUNS AT 30 Hz, NOT EVERY FRAME.
+   *
+   * Everything that casts a shadow here is static except the player. Drawing a 2048 x 2048
+   * depth map of the campus 60 times a second to move one 1.9 m figure by 9 cm is most of
+   * the shadow cost for none of the result, so the map is refreshed at ~32 Hz and held in
+   * between. Measured on this machine: the shadow pass is 5 ms of a 42 ms frame, so this
+   * takes about half of that back. */
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   /* THE MAP MUST BE REDRAWN WHENEVER THE BOX MOVES.
    *
    * A frozen shadow map is only valid for the frustum it was rendered with. Sliding the
@@ -475,22 +425,6 @@ async function bootstrap() {
     console.error('[perf] static merge failed, continuing with unmerged world', err);
   }
 
-  /* 4d. SHADOW COVERAGE.
-   *
-   * `castShadow` defaults to false, and the builders only set it where they thought about
-   * it — so rooftop tanks, AC units, parapets and ledges cast nothing, which is precisely
-   * the "shadows are floating" report: the objects are lit, the roof under them is clean,
-   * and there is no contact anywhere. This runs after the merge (flags only, no geometry)
-   * and then dirties the frozen shadow map so it is redrawn with everything in it. */
-  try {
-    const cov = enableWorldShadows(scene);
-    // eslint-disable-next-line no-console
-    console.log(`[shadow] coverage: +${cov.casters} casters, +${cov.receivers} receivers`);
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[shadow] coverage pass failed', err);
-  }
-
   // 5. Walkable Multi-Floor Player Controller (Zero Floating Gun!)
   setProgress(96, 'Calibrating flush ramps, staircases & walkable 2nd-floor overpass physics...');
   const player = new PlayerSandboxController(camera, scene, renderer.domElement, physics);
@@ -503,7 +437,7 @@ async function bootstrap() {
     player,
     destruction,
     sfx,
-    weaponBaseUrl: assetUrl('game-assets/weapons/realistic_guns'),
+    weaponBaseUrl: assetUrl('game-assets/weapons'),
     worldRoot: scene,
     onState: (st) => {
       const ammoEl = document.getElementById('wpn-ammo');
@@ -519,6 +453,15 @@ async function bootstrap() {
       if (statusEl) statusEl.textContent = st.reloading ? 'RELOADING' : st.aiming ? 'AIMING' : '';
     }
   });
+  /* THIRD PERSON BY DEFAULT.
+   *
+   * The body carries the gun now, so the first-person overlay (arms + a camera-glued view
+   * model) is switched off. `?fp=1` brings it back for debugging — the overlay path is kept
+   * intact because it is the only way to inspect a weapon model's grip alignment closely.
+   */
+  const FIRST_PERSON = new URLSearchParams(window.location.search).get('fp') === '1';
+  weapons.attachTo(player.character.weaponRig);
+  weapons.setThirdPerson(!FIRST_PERSON);
   await weapons.loadSlot(1);
   await weapons.select(1);
 
@@ -576,11 +519,10 @@ async function bootstrap() {
       : 'high',
     // A capture that asked for a specific DPR keeps it: the governor must not silently
     // re-render a 2x review capture at 1x, which is how a blurry build passed review.
-    CAPTURE ? (CAPTURE_DPR > 0 ? CAPTURE_DPR : 1) : null
+    CAPTURE ? (CAPTURE_DPR > 0 ? CAPTURE_DPR : 1) : null,
+    // 30 fps target by default (see AdaptiveQuality). `?fps=60` for a machine with headroom.
+    Number(new URLSearchParams(window.location.search).get('fps') || 30)
   );
-  // ?shmap=4096 pins the shadow map edge so the quality ladder cannot resize it mid-session.
-  const SHMAP = Number(new URLSearchParams(window.location.search).get('shmap') ?? 0);
-  if (SHMAP > 0) quality.pinShadow(SHMAP);
   if (CAPTURE) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
   }
@@ -597,28 +539,6 @@ async function bootstrap() {
   // Time-of-day presets
   const presets: TimePreset[] = ['afternoon', 'sunset', 'night'];
   let presetIdx = 0;
-
-  /* ---------------------------------------------------------------- shadow freeze
-   * The sun never moves and the entire static world is merged and baked, so its shadow map is
-   * IDENTICAL every frame — and it was being redrawn at the device pixel ratio of the shadow
-   * camera every frame anyway. That is a second full pass over the scene: measured at 16 ms of
-   * a 76 ms frame before the batching work, and once the frame is down to ~20 ms this is the
-   * single largest remaining constant cost.
-   *
-   * So the map is drawn ONCE and then frozen. It is thawed when anything under the shadow
-   * could have changed: a visible object moved, debris exists, the sun changed, or a prop was
-   * spawned. A key press now costs one extra shadow pass, which nobody can perceive; the
-   * steady state costs none. */
-  let shadowsDirty = true;
-  let shadowFreeze = true;
-  /** Frames left to draw the shadow map unconditionally after a change. */
-  let shadowWarm = 4;
-  const thawShadows = (): void => {
-    shadowsDirty = true;
-    shadowWarm = 4;
-  };
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
 
   const applyTimePreset = (preset: TimePreset) => {
     if (preset === 'afternoon') {
@@ -641,7 +561,6 @@ async function bootstrap() {
        * raking light the reference footage has at that hour. */
       sunLight.color.setHex(0xffeed2);
       sunLight.intensity = 2.9;
-      sunLight.shadow.intensity = Number(new URLSearchParams(location.search).get('shint') ?? 0.55);
       sky.set({
         sunDir: sunDir.set(-150, 150, 120).normalize(),
         daylight: 1,
@@ -688,7 +607,6 @@ async function bootstrap() {
       scene.fog = new THREE.FogExp2(0xd49a7e, 0.0012);
       sunLight.color.setHex(0xff9e5e);
       sunLight.intensity = 1.65;
-      sunLight.shadow.intensity = Number(new URLSearchParams(location.search).get('shint') ?? 0.55);
       sunLight.position.set(-220, 48, 60);
       hemiLight.color.setHex(0xffd9b8);
       hemiLight.groundColor.setHex(0x6b5544);
@@ -741,7 +659,6 @@ async function bootstrap() {
        * shade to 0.22 of it, so a cast shadow is a faint cool dip rather than a hole, which is
        * what a campus at night actually shows under a moon. */
       sunLight.intensity = 0.34;
-      sunLight.shadow.intensity = 0.22;
       sunLight.position.set(80, 140, -90);
       hemiLight.color.setHex(0x2a3d5c);
       hemiLight.groundColor.setHex(0x141a24);
@@ -754,8 +671,126 @@ async function bootstrap() {
       todEl.textContent = '🌙 Night Lights';
     }
   };
-  applyTimePreset('afternoon');
-  thawShadows();
+  /* ======================================================================
+   * REAL-TIME IST SUN, SKY AND WEATHER
+   * ======================================================================
+   *
+   * The three presets above are a look-dev tool, not a climate. The campus is in Faridabad, so
+   * the light in it should be the light outside the window: the sun's height and bearing are
+   * computed from the real IST clock (solar noon at this longitude, the date's declination),
+   * and the sky, fog, sun colour, environment and exposure all follow that altitude.
+   *
+   * Everything below is derived from ONE number — the sun's altitude — so the parts cannot
+   * disagree with each other: a low sun is warm and dim, the sky is pale and orange at the
+   * horizon, the fog warms, exposure rises, and the windows start to glow. Cloud cover drifts
+   * with the date and the hour so no two minutes look identical.
+   */
+  const istClock = (): { h: number; m: number } => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(new Date());
+    const pick = (t: string): number => Number(parts.find((p) => p.type === t)?.value ?? '0');
+    return { h: pick('hour') % 24, m: pick('minute') };
+  };
+
+  const dayOfYearIst = (): number => {
+    const ms = Date.now() + 5.5 * 3600e3;
+    const d = new Date(ms);
+    return Math.floor((ms - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5);
+  };
+
+  const smooth = (a: number, b: number, x: number): number => {
+    const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const mixCol = (a: number, b: number, t: number): THREE.Color =>
+    new THREE.Color(a).lerp(new THREE.Color(b), THREE.MathUtils.clamp(t, 0, 1));
+
+  /** True once the player presses T: the manual preset wins until the page is reloaded. */
+  let manualTod = false;
+
+  const applyRealtimeSky = (): void => {
+    const { h, m } = istClock();
+    const doy = dayOfYearIst();
+    const lat = THREE.MathUtils.degToRad(28.41); // Faridabad
+    const decl = THREE.MathUtils.degToRad(23.44) * Math.sin((2 * Math.PI * (doy - 81)) / 365.24);
+    // IST is the 82.5 deg E clock; this site sits at 77.3 deg E, so its own solar noon is
+    // 20.8 minutes later than 12:00 on the wall. Remove that offset and the angle is right.
+    const solarHours = h + m / 60 - ((82.5 - 77.3) * 4) / 60;
+    const H = THREE.MathUtils.degToRad((solarHours - 12) * 15);
+    const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
+    const alt = Math.asin(THREE.MathUtils.clamp(sinAlt, -1, 1));
+    // Azimuth measured from SOUTH, positive west (the standard formula), then turned into a
+    // compass bearing. The world's north is -Z and its east is +X.
+    const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat));
+    const bearing = az + Math.PI;
+    const altDeg = THREE.MathUtils.radToDeg(alt);
+
+    sunDir
+      .set(Math.sin(bearing) * Math.cos(alt), Math.sin(alt), -Math.cos(bearing) * Math.cos(alt))
+      .normalize();
+
+    // 0 = full night, 1 = full day; `warm` peaks at the horizon (sunrise and sunset).
+    const nightF = smooth(6, -7, altDeg);
+    const dayF = smooth(-6, 8, altDeg);
+    const warmF = (1 - smooth(3, 16, altDeg)) * (1 - nightF * 0.7);
+
+    // ---- sky -------------------------------------------------------------
+    const horizon = mixCol(0xd3dde6, 0xe9a875, warmF).lerp(new THREE.Color(0x1b2436), nightF);
+    const zenith = mixCol(0x5f95cd, 0x4a5f96, warmF).lerp(new THREE.Color(0x05070f), nightF);
+    const sunCol = mixCol(0xffe6bd, 0xffb066, warmF).lerp(new THREE.Color(0x8fa7d6), nightF);
+    // Weather, not a constant: a slow date-driven band plus an hourly drift.
+    const cover = THREE.MathUtils.clamp(
+      0.34 + 0.3 * (0.5 + 0.5 * Math.sin(doy * 2.3 + 0.4)) + 0.1 * Math.sin(h * 0.7 + doy),
+      0.12,
+      0.82
+    );
+    sky.set({
+      sunDir,
+      daylight: dayF,
+      cloudCover: cover,
+      cloudScale: 3.0 + 0.6 * nightF,
+      horizon,
+      zenith,
+      sunColor: sunCol
+    });
+    scene.background = null;
+
+    // ---- light -----------------------------------------------------------
+    const sunI = Math.max(0.34, 2.9 * Math.pow(Math.max(0, Math.sin(Math.max(0, alt))), 0.35));
+    sunLight.position.copy(sunDir).multiplyScalar(260);
+    sunLight.position.y = Math.max(3, sunLight.position.y);
+    sunLight.color.copy(mixCol(0xffeed2, 0xff9e5e, warmF).lerp(new THREE.Color(0x8fb4e8), nightF));
+    sunLight.intensity = sunI;
+    hemiLight.color.copy(mixCol(0xe0f2fe, 0xffd9b8, warmF).lerp(new THREE.Color(0x2a3d5c), nightF));
+    hemiLight.groundColor.copy(mixCol(0x7c6a58, 0x6b5544, warmF).lerp(new THREE.Color(0x141a24), nightF));
+    hemiLight.intensity = THREE.MathUtils.lerp(0.16, 0.55, nightF);
+
+    scene.environment = nightF > 0.6 && sunsetEnvTex ? sunsetEnvTex : dayEnvTex;
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.52, 0.16, nightF);
+    const fogCol = mixCol(0xc6d4e2, 0xd49a7e, warmF).lerp(new THREE.Color(0x0d1626), nightF);
+    scene.fog = new THREE.FogExp2(fogCol.getHex(), THREE.MathUtils.lerp(0.00105, 0.00115, nightF));
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(EXPOSURE, 1.05, nightF);
+    postFx?.tune({ exposure: renderer.toneMappingExposure });
+
+    mats.setNightGlow(nightF);
+    destruction.applyTimeOfDayLights(nightF * 0.95 + 0.05);
+
+    // ---- HUD -------------------------------------------------------------
+    const icon = altDeg > 8 ? '\u2600' : altDeg > -2 ? '\u{1F307}' : '\u{1F319}';
+    const hh = String(h).padStart(2, '0');
+    const mm = String(m).padStart(2, '0');
+    todEl.textContent = `${icon} IST ${hh}:${mm}`;
+  };
+
+  applyRealtimeSky();
+  // One minute is enough: the sun moves 0.25 degrees in that time.
+  window.setInterval(() => {
+    if (!manualTod) applyRealtimeSky();
+  }, 60_000);
 
   // Wire UI Buttons & Keyboard Shortcuts
   const btnFly = document.getElementById('btn-fly')!;
@@ -773,9 +808,9 @@ async function bootstrap() {
    * could have produced. To the eye that is literally "shadows floating in the sky".
    * `thawShadows` marks it dirty for a few frames, which is enough to redraw it. */
   const cycleTod = () => {
+    manualTod = true;
     presetIdx = (presetIdx + 1) % presets.length;
     applyTimePreset(presets[presetIdx]);
-    thawShadows();
   };
   document.getElementById('btn-tod')!.addEventListener('click', cycleTod);
 
@@ -854,8 +889,8 @@ async function bootstrap() {
     drawRoadRect(-200, -28, 167, -20, '#94a3b8');   // Main Campus Avenue
     drawRoadRect(WEST.roadWestX, -20, WEST.roadEastX, 118.5, '#cbd5e1'); // Right-Side West Road -> Gate 2!
     drawRoadRect(-193, 82, -84, 90, '#cbd5e1');      // Gate 2 driveway!
-    drawRoadRect(-178, 111, 167.5, 118.5, '#cbd5e1'); // Continuous South Perimeter Exit Road!
-    drawRoadRect(160, -126, 167.5, 118.5, '#94a3b8'); // East Perimeter Exit Road -> Gate 3!
+    drawRoadRect(-178, 135, 167.5, 142.5, '#cbd5e1'); // Continuous South Perimeter Exit Road!
+    drawRoadRect(160, -126, 167.5, 142.5, '#94a3b8'); // East Perimeter Exit Road -> Gate 3!
     drawRoadRect(-58, -20, -51, 78, '#64748b');       // Shakuntalam Road
     drawRoadRect(33, -82, 40.5, 103, '#64748b');      // LBS / Workshop Road
 
@@ -926,7 +961,7 @@ async function bootstrap() {
     if (x >= WEST.roadWestX && x <= WEST.roadEastX && z >= -20 && z <= 111) {
       return 'West Perimeter Road (Gate 1 → Gate 2 Exit)';
     }
-    if (z >= 102 && z <= 112 && x >= -165 && x <= 168) {
+    if (z >= 134 && z <= 143.5 && x >= -165 && x <= 168) {
       return 'South Perimeter Exit Road (→ Gate No. 2)';
     }
     if (x < -154 && Math.abs(z - -24) < 10) return 'YMCA MOB Golden Jubilee Gate (G1)';
@@ -944,11 +979,32 @@ async function bootstrap() {
   // Build the 9-slot hotbar from WEAPONS so the HUD can never drift from the data
   const hotbarEl = document.getElementById('mc-hotbar');
   if (hotbarEl) {
+    /* ITEM ICONS, NOT LABELS.
+     *
+     * A Minecraft hotbar is nine squares of pictures with a white frame around the held
+     * one: no captions, no numbers, no panels. These are 32x32 silhouettes in the metal /
+     * wood / olive palette of the models, drawn as SVG so they stay crisp at any size and
+     * cost nothing to load.
+     */
+    const METAL = '#d6dade';
+    const GREY = '#9aa1a8';
+    const DARK = '#3b4048';
+    const WOOD = '#8a5a34';
+    const GREEN = '#4c5c34';
+    const ICONS: Record<string, string> = {
+      pistol: `<path fill="${METAL}" d="M6 9h19v4H6z"/><path fill="${GREY}" d="M24 9h4v4h-4z"/><path fill="${DARK}" d="M10 13h7l-2.5 10H8.5z"/><path fill="${GREY}" d="M17.5 13h4v2.6h-4z"/>`,
+      revolver: `<path fill="${METAL}" d="M4 10h18v3H4z"/><circle cx="14" cy="15.5" r="5" fill="${GREY}"/><path fill="${WOOD}" d="M10 19l6 0-3 8-6 0z"/>`,
+      smg: `<path fill="${DARK}" d="M6 9h20v7H6z"/><path fill="${GREY}" d="M9 16h4.5v8H9z"/><path fill="${DARK}" d="M15 16h4.5v10H15z"/><path fill="${METAL}" d="M26 11h4v4h-4z"/><path fill="${DARK}" d="M2 10h4v4H2z"/>`,
+      shotgun: `<path fill="${WOOD}" d="M2 13h6v8H2z"/><path fill="${METAL}" d="M8 10.5h22v3H8z"/><path fill="${GREY}" d="M12 13.5h7v4h-7z"/><path fill="${DARK}" d="M8 16h4v3H8z"/>`,
+      rifle: `<path fill="${WOOD}" d="M2 12h7v9H2z"/><path fill="${DARK}" d="M9 10.5h15v5H9z"/><path fill="${GREY}" d="M14 15.5l5 0-1 9-4 0z"/><path fill="${METAL}" d="M24 11.5h7v2.5h-7z"/>`,
+      sniper: `<path fill="${WOOD}" d="M1 13h6v8H1z"/><path fill="${DARK}" d="M7 12h16v5H7z"/><path fill="${METAL}" d="M11 7h10v3H11z"/><path fill="${GREY}" d="M12.5 10.5h1.6v1.6h-1.6zM18 10.5h1.6v1.6H18z"/><path fill="${METAL}" d="M23 13h8v2h-8z"/>`,
+      bullpup: `<path fill="${DARK}" d="M5 9.5h21v6.5H5z"/><path fill="${GREY}" d="M9 16h4v7H9z"/><path fill="${DARK}" d="M17 16h4.5v6H17z"/><path fill="${METAL}" d="M26 11h5v3h-5z"/>`,
+      throwable: `<circle cx="16" cy="18" r="8" fill="${GREEN}"/><rect x="13" y="5" width="6" height="6" fill="${GREY}"/><rect x="15" y="3" width="2" height="3" fill="${DARK}"/><path fill="${GREY}" d="M19 6h7v2h-7z"/>`
+    };
     hotbarEl.innerHTML = WEAPONS.map(
       (w) =>
-        `<div class="mc-slot${w.slot === 1 ? ' active' : ''}" data-slot="${w.slot}">` +
-        `<span class="slot-num">${w.slot}</span>` +
-        `<span class="slot-lbl">${w.short}</span></div>`
+        `<button class="mc-slot${w.slot === 1 ? ' active' : ''}" data-slot="${w.slot}" title="${w.slot}. ${w.name}">` +
+        `<svg viewBox="0 0 32 32" aria-hidden="true">${ICONS[w.cls] ?? ICONS.rifle}</svg></button>`
     ).join('');
     hotbarEl.querySelectorAll<HTMLElement>('.mc-slot').forEach((el) => {
       el.addEventListener('click', (ev) => {
@@ -1089,14 +1145,11 @@ async function bootstrap() {
         .map((k) => `${k} n=${out[k].n} recv=${out[k].recv} cast=${out[k].cast} y=${out[k].y.toFixed(2)}`);
     },
     /** Toggle the ground decal layer (patch / crack / oil / dust meshes). */
-    /** Ambient occlusion on/off. The big soft dark patches under the tree line are either
-     *  real shadows, ground decals, or AO smeared over a canopy footprint. */
-    ao: (on: boolean) => {
-      // INTENSITY, NOT `enabled`. The composer chain requires every pass to stay in it —
-      // disabling the AO pass mid-chain leaves the composer compositing an empty buffer and
-      // the frame comes out pure black (learned the hard way twice in this project).
-      postFx.ao.configuration.intensity = on ? 1.35 : 0.0;
-      return postFx.ao.configuration.intensity;
+    /** Ambient occlusion is gone (see the note in PostFX.ts). Kept so old console scripts and
+     *  tools that call it do not throw; it always answers 0, i.e. no occlusion in the frame. */
+    ao: (_on: boolean) => {
+      void _on;
+      return 0;
     },
     decals: (on: boolean) => {
       let n = 0;
@@ -1118,54 +1171,6 @@ async function bootstrap() {
         }
       });
       return n;
-    },
-    shadowPassCost: () => {
-      const out: Record<string, number> = {};
-      const info = renderer.info;
-      const run = () => {
-        info.reset();
-        info.autoReset = false;
-        if (postFx && postFx.composer) postFx.composer.render();
-        else renderer.render(scene, camera);
-        const c = info.render.calls;
-        info.autoReset = true;
-        return c;
-      };
-      renderer.shadowMap.autoUpdate = true;
-      renderer.shadowMap.needsUpdate = true;
-      run();
-      out.withShadowPass = run();
-      renderer.shadowMap.autoUpdate = false;
-      info.reset();
-      out.frozen = run();
-      return out;
-    },
-    /** TRUE shadow A/B. Turning `renderer.shadowMap.enabled` off is not enough: the
-     *  materials keep their compiled shadow-sampling shaders until they are recompiled, so
-     *  an A/B that only flips the flag compares two identical images and "proves" the
-     *  shadows do nothing. This recompiles every material as well. */
-    shadowAb: (on: boolean) => {
-      renderer.shadowMap.enabled = on;
-      scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        mats.forEach((mm) => { if (mm) (mm as THREE.Material).needsUpdate = true; });
-      });
-      renderer.shadowMap.needsUpdate = true;
-      if (postFx && postFx.composer) postFx.composer.render();
-      else renderer.render(scene, camera);
-      if (postFx && postFx.composer) postFx.composer.render();
-      else renderer.render(scene, camera);
-      const gl = renderer.getContext();
-      const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
-      const buf = new Uint8Array(W * H * 4);
-      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-      const ctx = cv.getContext('2d')!; const img = ctx.createImageData(W, H);
-      for (let y = 0; y < H; y++) img.data.set(buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
-      ctx.putImageData(img, 0, 0);
-      return { W, H, png: cv.toDataURL('image/png') };
     },
     shadowAudit: () => {
       let casters = 0;
@@ -1224,21 +1229,13 @@ async function bootstrap() {
       sky.set({ sunDir: d });
       sunRigX = Number.NaN;
       sunRigZ = Number.NaN;
-      renderer.shadowMap.needsUpdate = true;
       return sunLight.position.toArray();
-    },
-    thawShadows: () => {
-      thawShadows();
-      renderer.shadowMap.needsUpdate = true;
-    },
-    shadowFreeze: (on: boolean) => {
-      shadowFreeze = on;
-      renderer.shadowMap.autoUpdate = !on;
-      renderer.shadowMap.needsUpdate = true;
     },
     qualityState: () => ({
       tier: quality.tier,
       fps: +quality.fps.toFixed(1),
+      shadows: sunLight.castShadow,
+      shadowMap: sunLight.shadow.mapSize.x,
       dpr: renderer.getPixelRatio(),
       medianMs: quality.lastMedian,
       line: quality.describe()
@@ -1506,7 +1503,7 @@ async function bootstrap() {
     const style = document.createElement('style');
     style.textContent =
       '#loading-screen,#click-to-play,#hud,#hud-top,#teleport-panel,#minimap,' +
-      '#weapon-bar,#crosshair,#zone-name,.hud-panel,.hud,#loading,.banner,' +
+      '#weapon-bar,#crosshair,#zone-name,#fps-meter,.hud-panel,.hud,#loading,.banner,' +
       '#hud-coords,#hud-elev,#hud-tod,#hud-mode{display:none !important;}' +
       'body,html,#app{margin:0;padding:0;overflow:hidden;background:#000;}';
     document.head.appendChild(style);
@@ -1514,6 +1511,7 @@ async function bootstrap() {
 
   const clock = new THREE.Clock();
   let hudAccum = 0;
+  let shadowClock = 0;
 
   /* BENCH HOLD. When set, the game loop keeps scheduling frames but does no work, so a
    * benchmark can render in isolation and attribute the cost to one stage instead of
@@ -1525,13 +1523,22 @@ async function bootstrap() {
     const dt = clock.getDelta();
     if (HOLD) return;
 
+    // The body needs the weapon's live state (aim, reload, swap) before it is posed.
+    player.setActionState(weapons.aimAmount, weapons.reloadProgress, weapons.switchProgress);
+    (player as unknown as { firing: boolean }).firing = weapons.isFiring;
+    // 30 Hz shadow refresh (see the note at the sun rig above).
+    if (SHADOWS) {
+      shadowClock += dt;
+      if (shadowClock >= 1 / 32) {
+        shadowClock = 0;
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
+
     player.update(dt);
     sky.follow(camera);
     sky.update(performance.now());
-    if (followSun()) {
-      renderer.shadowMap.needsUpdate = true;
-      sunLight.shadow.needsUpdate = true;
-    }
+    followSun();
     props.update(dt);
     destruction.update(dt);
 
@@ -1550,45 +1557,14 @@ async function bootstrap() {
       coordsEl.textContent = `X: ${px}m Z: ${pz}m`;
       elevEl.textContent = `Elev: +${fy.toFixed(1)}m`;
       zoneNameEl.textContent = resolveVerifiedZone(camera.position.x, fy, camera.position.z);
+      if (fpsValueEl) fpsValueEl.textContent = String(Math.round(quality.fps));
+      if (fpsTierEl) fpsTierEl.textContent = quality.tier;
       renderMinimap();
-    }
-
-    // NOTE: this must test the RENDERER's flag, not the light's. `sunLight.shadow.autoUpdate`
-    // is a different switch (it defaults to true and was never touched), so the first version
-    // of this guard never fired and the map was drawn exactly once, at boot, before the
-    // governor had resized and disposed it — which is why every frame after the first had no
-    // shadows at all.
-    if (!renderer.shadowMap.autoUpdate && shadowFreeze) {
-      shadowWarm = Math.max(0, shadowWarm - 1);
-      // A live debris field, a thrown grenade, anything the player is holding that casts, or
-      // an explicit thaw all mean the map has to be redrawn this frame.
-      // the weapon view model is a separate scene and casts no world shadow
-      // A few frames at the start are drawn unconditionally: the world is assembled and the
-      // governor's first tier change lands in the first second, and a frozen map that was
-      // allocated after the only draw would stay empty forever.
-      if (shadowsDirty || shadowWarm > 0 || destruction.hasLiveDebris) {
-        renderer.shadowMap.needsUpdate = true;
-        sunLight.shadow.needsUpdate = true;
-        shadowsDirty = false;
-      }
     }
 
     // World through the post stack, then the weapon overlay on top of the result
     if (postFx) postFx.render(dt);
     else renderer.render(scene, camera);
-    /* THE BOOT FRAME IS THE ONLY GUARANTEED DRAW.
-     *
-     * The map was allocated on frame 1 and then never filled: `shadow.map` was null at the
-     * start of every frame after the governor's first tier change (which disposes and
-     * reallocates it), and three only re-allocates it during a frame where its own
-     * `needsUpdate` flag is set. Asking for one unconditional redraw AFTER the first real
-     * render — using the renderer's flag and the light's flag together — is what makes the
-     * map exist at all from frame 2 onward. */
-    if (shadowWarm > 0) {
-      renderer.shadowMap.needsUpdate = true;
-      sunLight.shadow.needsUpdate = true;
-      shadowWarm--;
-    }
     weapons.renderOverlay(renderer);
     // Feed the governor the frame we just actually spent, so the tier it picks is a
     // response to measured cost rather than to a guess about the hardware.

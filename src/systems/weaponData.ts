@@ -64,6 +64,14 @@ export interface WeaponSpec {
   grip: GripStyle;
   /** Extra pitch applied to the view model so the barrel sits level with the crosshair. */
   pitchAdjust?: number;
+  /**
+   * Regex of node names to hide after load.
+   *
+   * The Poly Haven firearms ship every part twice — a wood-grip variant `_a` and a taped
+   * `_b` — as separate nodes, so both barrels are in the file at once. Hiding one set is
+   * what stops the gun rendering as two overlapping guns.
+   */
+  hideNodes?: string;
 }
 
 export const WEAPONS: WeaponSpec[] = [
@@ -73,7 +81,12 @@ export const WEAPONS: WeaponSpec[] = [
     name: '9mm Pistol',
     short: '9MM',
     cls: 'pistol',
-    model: 'Pistol_1.glb',
+    // Poly Haven "Service Pistol": CC0, 2 k PBR (diffuse, normal, AO/rough/metal), separate
+    // slide, hammer, trigger and magazine nodes, worn steel and a wood grip. The old
+    // `Pistol_1.glb` was untextured geometry, which is why the gun read as grey plastic.
+    model: 'service_pistol.gltf',
+    modelDir: 'polyhaven/service_pistol',
+    hideNodes: '_b$',
     lengthM: 0.196,
     gripRearT: 0.26,
     gripForeT: 0.26,
@@ -237,7 +250,10 @@ export const WEAPONS: WeaponSpec[] = [
     name: 'Bolt-Action Sniper',
     short: 'SNIPER',
     cls: 'sniper',
-    model: 'SniperRifle_2.glb',
+    // Poly Haven "Bolt Action Rifle 7.62": CC0, 1 k PBR, worn wood stock, cloth-wrapped
+    // butt, scope and a separate bolt. A real bolt-action in place of an untextured block.
+    model: 'bolt.gltf',
+    modelDir: 'polyhaven/bolt_rifle',
     lengthM: 1.22,
     gripRearT: 0.26,
     gripForeT: 0.6,

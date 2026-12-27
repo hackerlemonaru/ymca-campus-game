@@ -42,6 +42,28 @@ interface ActiveGrenade {
   fuse: number;
 }
 
+/**
+ * One piece of a blast: fireball, smoke or the ground shockwave ring.
+ *
+ * The old explosion was a single orange sphere that grew 5.5x in 0.38 s and vanished. It read
+ * as a balloon, which is exactly the complaint. A real blast at this scale has four things the
+ * eye looks for, in this order: a white-hot core, a rolling fireball with structure, a dust
+ * and smoke cloud that outlives the fire by seconds, and a ring of dust driven out along the
+ * ground. Each is a billboard here, all cost one draw call each, and each has its own lifetime.
+ */
+interface BlastFx {
+  obj: THREE.Object3D;
+  mat: THREE.SpriteMaterial | THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+  from: number;
+  to: number;
+  rise: number;
+  drag: number;
+  vel: THREE.Vector3;
+  fade: number;
+}
+
 export class DestructionSystem {
   private scene: THREE.Scene;
   private sfx: SoundFX;
@@ -53,6 +75,10 @@ export class DestructionSystem {
   private decals: THREE.Mesh[] = [];
   private debris: DynamicDebris[] = [];
   private grenades: ActiveGrenade[] = [];
+  private blastFx: BlastFx[] = [];
+  private smokeTex: THREE.Texture | null = null;
+  private blastLight: THREE.PointLight | null = null;
+  private blastLightT = 0;
 
   /**
    * True while anything thrown, broken or in flight is moving.
@@ -62,7 +88,87 @@ export class DestructionSystem {
    * exactly when this is true.
    */
   public get hasLiveDebris(): boolean {
-    return this.debris.length > 0 || this.grenades.length > 0;
+    return this.debris.length > 0 || this.grenades.length > 0 || this.blastFx.length > 0;
+  }
+
+  /** Soft round puff, generated once and shared by every blast billboard. */
+  private getSmokeTexture(): THREE.Texture {
+    if (this.smokeTex) return this.smokeTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(48, 48, 3, 48, 48, 46);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.4, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.18)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 96, 96);
+    // Break the perfect circle up so a puff does not read as a dot.
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 12 + Math.random() * 30;
+      ctx.beginPath();
+      ctx.arc(48 + Math.cos(a) * r, 48 + Math.sin(a) * r, 5 + Math.random() * 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.smokeTex = tex;
+    return tex;
+  }
+
+  /** Add one billboard to the blast, in world space. */
+  private addBlastBillboard(
+    center: THREE.Vector3,
+    opts: {
+      color: number;
+      core?: boolean;
+      size: number;
+      endSize: number;
+      life: number;
+      rise: number;
+      spread: number;
+      additive: boolean;
+      opacity: number;
+    }
+  ): void {
+    const mat = new THREE.SpriteMaterial({
+      map: this.getSmokeTexture(),
+      color: opts.color,
+      transparent: true,
+      opacity: opts.opacity,
+      depthWrite: false,
+      blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.copy(center).add(
+      new THREE.Vector3(
+        (Math.random() - 0.5) * opts.spread,
+        Math.random() * opts.spread * 0.55,
+        (Math.random() - 0.5) * opts.spread
+      )
+    );
+    sprite.scale.setScalar(opts.size);
+    sprite.userData.noHit = true;
+    this.scene.add(sprite);
+    this.blastFx.push({
+      obj: sprite,
+      mat,
+      life: 0,
+      maxLife: opts.life,
+      from: opts.size,
+      to: opts.endSize,
+      rise: opts.rise,
+      drag: 1.6,
+      vel: new THREE.Vector3(
+        (Math.random() - 0.5) * opts.spread * 1.4,
+        opts.rise * 0.8,
+        (Math.random() - 0.5) * opts.spread * 1.4
+      ),
+      fade: opts.opacity
+    });
   }
 
   private decalGeo = new THREE.CircleGeometry(0.055, 8);
@@ -426,11 +532,19 @@ export class DestructionSystem {
     this.emitToast(`🔥 ${rec.label} destroyed!`);
   }
 
-  public throwGrenade(startPos: THREE.Vector3, velocity: THREE.Vector3, protoMesh?: THREE.Object3D): void {
+  public throwGrenade(
+    startPos: THREE.Vector3,
+    velocity: THREE.Vector3,
+    protoMesh?: THREE.Object3D,
+    opts?: { scale?: number; fuse?: number }
+  ): void {
     let mesh: THREE.Object3D;
     if (protoMesh) {
-      mesh = protoMesh.clone();
-      mesh.scale.setScalar(0.11);
+      /* A weapon model is already normalised to its real length, so rescaling it to 0.11
+       * would shrink an 11 cm grenade to 1 cm. Callers that pass a real model ask for
+       * scale 1; the default keeps the old behaviour for the sphere fallback. */
+      mesh = protoMesh.clone(true);
+      mesh.scale.setScalar(opts?.scale ?? 0.11);
     } else {
       mesh = new THREE.Mesh(
         new THREE.SphereGeometry(0.1, 12, 12),
@@ -439,11 +553,101 @@ export class DestructionSystem {
     }
     mesh.position.copy(startPos);
     this.scene.add(mesh);
-    this.grenades.push({ mesh, vel: velocity.clone(), fuse: 2.0 });
+    this.grenades.push({ mesh, vel: velocity.clone(), fuse: opts?.fuse ?? 2.0 });
   }
 
   public triggerExplosion(center: THREE.Vector3, radius = 8.5): void {
     this.sfx.playExplosion();
+
+    /* ---- THE FIREBALL -----------------------------------------------------
+     * A white core, seven orange bodies and a ring of sparks, expanding over a quarter second.
+     * The additive core is what makes the centre of the blast read as hot rather than as
+     * orange paint; the orange bodies behind it give it shape as it blooms. */
+    this.addBlastBillboard(center, { color: 0xfff4d0, size: 0.9, endSize: 3.4, life: 0.22, rise: 1.0, spread: 0.5, additive: true, opacity: 1 });
+    for (let i = 0; i < 8; i++) {
+      this.addBlastBillboard(center, {
+        color: i < 4 ? 0xffb03a : 0xff6a18,
+        size: 0.8 + Math.random() * 0.7,
+        endSize: 3.6 + Math.random() * 2.6,
+        life: 0.42 + Math.random() * 0.22,
+        rise: 2.2,
+        spread: 1.6,
+        additive: true,
+        opacity: 0.9
+      });
+    }
+    /* ---- SMOKE AND DUST ---------------------------------------------------
+     * Slower, darker, and it lasts four to six times as long as the fire. This is the layer
+     * that makes a grenade look like it happened to a place instead of like a light going out. */
+    for (let i = 0; i < 14; i++) {
+      this.addBlastBillboard(center, {
+        color: i < 8 ? 0x4a423c : 0x6d6259,
+        size: 0.9 + Math.random() * 0.6,
+        endSize: 4.0 + Math.random() * 3.5,
+        life: 1.8 + Math.random() * 1.6,
+        rise: 3.0,
+        spread: 2.6,
+        additive: false,
+        opacity: 0.5
+      });
+    }
+
+    /* ---- GROUND SHOCKWAVE -------------------------------------------------
+     * A flat ring driven out along the paving at 25 m/s. Cheap, and it is the single strongest
+     * cue for how big the blast was. */
+    {
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xd8c6a8,
+        transparent: true,
+        opacity: 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.0, 40), ringMat);
+      ring.rotation.x = -Math.PI * 0.5;
+      ring.position.set(center.x, Math.max(0.06, center.y - 0.9), center.z);
+      ring.userData.noHit = true;
+      this.scene.add(ring);
+      this.blastFx.push({
+        obj: ring,
+        mat: ringMat,
+        life: 0,
+        maxLife: 0.55,
+        from: 0.6,
+        to: radius * 1.15,
+        rise: 0,
+        drag: 0,
+        vel: new THREE.Vector3(),
+        fade: 0.5
+      });
+    }
+
+    /* ---- SCORCH -----------------------------------------------------------
+     * A dark burn on the ground that stays after the smoke clears, so the player can see where
+     * the last grenade went. */
+    {
+      const scorch = new THREE.Mesh(
+        new THREE.CircleGeometry(radius * 0.28, 20),
+        new THREE.MeshBasicMaterial({ color: 0x14100d, transparent: true, opacity: 0.42, depthWrite: false })
+      );
+      scorch.rotation.x = -Math.PI * 0.5;
+      scorch.position.set(center.x, 0.062, center.z);
+      scorch.userData.noHit = true;
+      this.scene.add(scorch);
+      this.decals.push(scorch);
+    }
+
+    /* ---- FLASH LIGHT ------------------------------------------------------
+     * One point light for a sixth of a second, pooling colour on the ground and the walls. */
+    if (!this.blastLight) {
+      this.blastLight = new THREE.PointLight(0xffb066, 0, 18, 2);
+      this.scene.add(this.blastLight);
+    }
+    this.blastLight.position.copy(center).add(new THREE.Vector3(0, 0.6, 0));
+    this.blastLight.intensity = 140;
+    this.blastLight.visible = true;
+    this.blastLightT = 0.24;
 
     // Visual fireball flash + expanding shockwave sphere
     const flashMat = new THREE.MeshBasicMaterial({
@@ -594,6 +798,33 @@ export class DestructionSystem {
       }
     }
 
+    // ---- Blast billboards, shockwave ring and flash light -------------------
+    for (let i = this.blastFx.length - 1; i >= 0; i--) {
+      const b = this.blastFx[i];
+      b.life += clampedDt;
+      const t = Math.min(1, b.life / b.maxLife);
+      b.vel.multiplyScalar(Math.max(0, 1 - clampedDt * b.drag));
+      b.obj.position.addScaledVector(b.vel, clampedDt);
+      b.obj.position.y += b.rise * clampedDt * (1 - t) * 0.6;
+      // Sprites grow; the flat ring grows the same way, from its own small radius outward.
+      const s = b.from + (b.to - b.from) * (t < 0.55 ? t / 0.55 : 1);
+      b.obj.scale.setScalar(s);
+      b.mat.opacity = Math.max(0, (1 - t) * b.fade);
+      if (t >= 1) {
+        this.scene.remove(b.obj);
+        b.mat.dispose();
+        this.blastFx.splice(i, 1);
+      }
+    }
+    if (this.blastLight && this.blastLightT > 0) {
+      this.blastLightT -= clampedDt;
+      this.blastLight.intensity = Math.max(0, (this.blastLightT / 0.24) * 140);
+      if (this.blastLightT <= 0) {
+        this.blastLight.intensity = 0;
+        this.blastLight.visible = false;
+      }
+    }
+
     // Update physical shards, masonry chunks, sparks & fireballs
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
@@ -670,6 +901,11 @@ export class DestructionSystem {
       this.scene.remove(dec);
     }
     this.decals.length = 0;
+
+    for (const b of this.blastFx) this.scene.remove(b.obj);
+    this.blastFx.length = 0;
+    this.blastLightT = 0;
+    if (this.blastLight) this.blastLight.intensity = 0;
 
     // Restore original intact records
     for (const rec of this.originalRecords) {

@@ -134,7 +134,7 @@ export class CityContext {
      * Factories: bigger, 8-10 m eaves, ventilators along the ridge. */
     k = 900;
     for (let x = -170; x <= 250; x += 46) {
-      for (const z of [148, 196, 250]) {
+      for (const z of [172, 196, 250]) {
         k++;
         const r = rnd(k, 6);
         this.addShed(

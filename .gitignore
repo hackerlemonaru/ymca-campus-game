@@ -78,3 +78,6 @@ docs/renders/civil/
 docs/renders/frame-sheets/
 .vercel
 .env*
+
+# local capture frames (large screenshots)
+shots/

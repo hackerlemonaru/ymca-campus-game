@@ -126,51 +126,60 @@
       position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
       z-index: 15; pointer-events: none; width: 16px; height: 16px;
     }
-    /* ---- Part 2 weapon HUD ---------------------------------------------- */
+    /* ---- Weapon HUD: Minecraft-style hotbar ----------------------------- */
     #weapon-bar {
-      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
-      z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 4px;
       pointer-events: none;
     }
+    /* Ammo line: no panel, no rounding. A hard-shadowed monospace line, which is how a
+       pixel-art HUD shows a value. */
     #weapon-readout {
-      display: flex; align-items: baseline; gap: 10px;
-      background: rgba(10, 14, 22, 0.78); border: 1px solid rgba(255,255,255,0.14);
-      padding: 5px 14px; border-radius: 8px;
-      font-family: ui-monospace, monospace; letter-spacing: 0.4px;
+      display: flex; align-items: baseline; gap: 8px;
+      font: 700 12px/1 ui-monospace, "Consolas", monospace;
+      color: #fff; text-shadow: 2px 2px 0 rgba(0,0,0,0.8);
+      letter-spacing: 0.5px;
     }
-    #wpn-name { font-size: 12px; color: #cbd5e1; }
-    #wpn-ammo { font-size: 19px; font-weight: 700; color: #f8fafc; font-variant-numeric: tabular-nums; }
-    #wpn-status { font-size: 10px; color: #f5b942; min-width: 62px; text-align: right; letter-spacing: 1px; }
+    #wpn-name { font-size: 11px; font-weight: 600; color: #e8e8e8; }
+    #wpn-ammo { font-size: 15px; font-variant-numeric: tabular-nums; }
+    #wpn-status { font-size: 10px; color: #ffd75e; min-width: 62px; text-align: right; letter-spacing: 1.4px; }
+    /* THE HOTBAR.
+       One translucent strip: no rounded corners, no gap between the slots, a 2 px black
+       edge, a 1 px light inner edge and a 0.38 black fill. That combination is what makes
+       it read as smoked glass over the world, like Minecraft's hotbar, instead of a solid
+       dashboard panel. */
     #mc-hotbar {
-      display: flex; gap: 4px; padding: 5px; pointer-events: auto;
-      background: rgba(16, 18, 24, 0.86);
-      border: 2px solid rgba(148, 163, 184, 0.42);
-      border-radius: 7px;
-      box-shadow: inset 0 2px 6px rgba(0,0,0,0.7), 0 8px 24px rgba(0,0,0,0.5);
+      display: flex; gap: 0; padding: 2px; pointer-events: auto;
+      background: rgba(12, 12, 14, 0.38);
+      border: 2px solid rgba(0, 0, 0, 0.55);
+      border-radius: 0;
+      box-shadow:
+        0 0 0 2px rgba(210, 210, 210, 0.40),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+        0 6px 18px rgba(0, 0, 0, 0.45);
     }
     .mc-slot {
-      width: 54px; height: 46px;
-      background: rgba(38, 43, 54, 0.82);
-      border: 2px solid rgba(100, 116, 139, 0.5);
-      border-radius: 4px; position: relative; cursor: pointer;
+      width: 48px; height: 48px; position: relative; cursor: pointer;
+      background: rgba(150, 150, 150, 0.16);
+      border: none; border-radius: 0; padding: 0;
+      box-shadow: inset 1px 1px 0 rgba(255,255,255,0.10), inset -1px -1px 0 rgba(0,0,0,0.28);
       display: flex; align-items: center; justify-content: center;
-      color: #cbd5e1; transition: border-color .12s, background .12s;
+      color: #f2f2f2; transition: background .1s;
     }
-    .mc-slot:hover { background: rgba(56, 65, 82, 0.95); }
-    .mc-slot .slot-num {
-      position: absolute; top: 2px; left: 4px;
-      font: 700 9.5px ui-monospace, monospace; color: #94a3b8;
+    .mc-slot:hover { background: rgba(200, 200, 200, 0.30); }
+    .mc-slot svg {
+      width: 37px; height: 37px; display: block;
+      filter: drop-shadow(2px 2px 0 rgba(0,0,0,0.75));
     }
-    .mc-slot .slot-lbl {
-      font: 700 10px ui-monospace, monospace; letter-spacing: 0.3px; margin-top: 6px;
+    /* Selection: a 2 px white frame OUTSIDE the slot, exactly like the hotbar cursor. */
+    .mc-slot.active::after {
+      content: ''; position: absolute; inset: -3px;
+      border: 2px solid #fdfdfd;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.7), inset 0 0 0 1px rgba(0,0,0,0.55);
+      pointer-events: none;
     }
-    .mc-slot.active {
-      border-color: #ffffff;
-      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.7);
-      background: rgba(64, 74, 94, 0.96);
-      color: #fff;
-    }
-    #weapon-bar.reloading #wpn-ammo { color: #f5b942; }
+    .mc-slot.active { background: rgba(235, 235, 235, 0.22); }
+    #weapon-bar.reloading #wpn-ammo { color: #ffd75e; }
 
     /* Bottom-centre status pill. Sits clear of the minimap (bottom-right). */
     #part-note {
@@ -186,6 +195,18 @@
       border-radius: 50%; background: rgba(255, 255, 255, 0.9);
       box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
     }
+
+    /* Bottom-left frame-rate meter. Fixed, readable, and never in the way of the HUD. */
+    #fps-meter {
+      position: fixed; left: 14px; bottom: 14px; z-index: 19; pointer-events: none;
+      display: flex; align-items: baseline; gap: 5px;
+      font-family: ui-monospace, monospace; color: #e2e8f0;
+      background: rgba(10, 14, 22, 0.72); border: 1px solid rgba(255,255,255,0.12);
+      padding: 5px 10px; border-radius: 8px; line-height: 1;
+    }
+    #fps-value { font-size: 16px; font-weight: 700; color: #7dd3fc; min-width: 26px; text-align: right; }
+    #fps-meter .fps-unit { font-size: 9px; letter-spacing: .12em; opacity: .8; }
+    #fps-tier { font-size: 9px; letter-spacing: .08em; opacity: .55; text-transform: uppercase; border-left: 1px solid rgba(255,255,255,0.16); padding-left: 6px; }
 
   </style>
 </head>
@@ -203,12 +224,12 @@
   </div>
 
   <div id="click-to-play" class="hidden">
-    <h2>Click Anywhere to Explore YMCA Faridabad (Photo-Vetted Part 1)</h2>
+    <h2>Click Anywhere to Explore YMCA Faridabad</h2>
     <p>
-      <span class="kbd">W A S D</span> Walk Roads, Ramps &amp; Inside Buildings &nbsp;•&nbsp; <span class="kbd">Shift</span> Sprint &nbsp;•&nbsp; <span class="kbd">Space</span> Jump<br/>
-      <span class="kbd">M</span> Teleport to 14 Verified Landmarks (IOB Bank, Library, CV Raman...)<br/>
-      <span class="kbd">F</span> Free-Fly Drone &nbsp;•&nbsp; <span class="kbd">T</span> Afternoon / Sunset / Night<br/>
-      <span class="kbd">LMB</span> Fire &nbsp;•&nbsp; <span class="kbd">RMB</span> Aim &nbsp;•&nbsp; <span class="kbd">R</span> Reload &nbsp;•&nbsp; <span class="kbd">1–9</span> / Wheel — Switch Weapon
+      <span class="kbd">W A S D</span> Walk &nbsp;•&nbsp; <span class="kbd">Shift</span> Sprint &nbsp;•&nbsp; <span class="kbd">Space</span> Jump<br/>
+      <span class="kbd">RMB</span> Aim over the shoulder &nbsp;•&nbsp; <span class="kbd">LMB</span> Fire &nbsp;•&nbsp; <span class="kbd">R</span> Reload<br/>
+      <span class="kbd">1–9</span> / Wheel — Switch weapon &nbsp;•&nbsp; <span class="kbd">9</span> throws a real frag grenade<br/>
+      <span class="kbd">F</span> Spectator Fly (the body comes back and falls when you switch it off) &nbsp;•&nbsp; <span class="kbd">T</span> Time of day &nbsp;•&nbsp; <span class="kbd">M</span> Landmarks
     </p>
   </div>
 
@@ -245,6 +266,10 @@
   </div>
 
   <div id="crosshair"><div class="ch-dot"></div></div>
+
+  <div id="fps-meter">
+    <span id="fps-value">--</span><span class="fps-unit">FPS</span><span id="fps-tier">high</span>
+  </div>
 
   <div id="weapon-bar">
     <div id="weapon-readout">

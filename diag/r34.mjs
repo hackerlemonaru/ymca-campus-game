@@ -1,0 +1,26 @@
+import { chromium } from '../node_modules/playwright-core/index.mjs';
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 480, height: 360 } });
+await page.goto('http://127.0.0.1:5173/?capture=1&dpr=1', { waitUntil: 'domcontentloaded', timeout: 120000 });
+await page.waitForFunction('window.__ymcaWorld !== undefined', null, { timeout: 240000 });
+await page.waitForTimeout(2500);
+await page.evaluate(() => window.__ymcaWorld.hold(true));
+const r = await page.evaluate(() => {
+  const w = window.__ymcaWorld, T = w.THREE, ch = w.player.character;
+  w.player.isLocked = true;
+  const before = {};
+  const wp = (o) => o ? o.getWorldPosition(new T.Vector3()).toArray().map(n => +n.toFixed(2)) : null;
+  before.handL = wp(ch.boneLArm?.children?.[0]?.children?.[0]);
+  ch.setActionState?.(1,0,0);
+  w.player.setActionState(1, 0, 0);
+  for (let i = 0; i < 60; i++) w.player.update(1/60);
+  const out = { aimW: ch.aimW };
+  let handL = null, handR = null;
+  ch.root.traverse(o => { if (o.name === 'Hand_L') handL = wp(o); if (o.name === 'Hand_R') handR = wp(o); });
+  out.handL = handL; out.handR = handR;
+  out.lArm = wp(ch.boneLArm); out.lFore = wp(ch.boneLFore);
+  out.root = ch.root.position.toArray().map(n => +n.toFixed(2));
+  return out;
+});
+console.log(JSON.stringify(r));
+await browser.close();

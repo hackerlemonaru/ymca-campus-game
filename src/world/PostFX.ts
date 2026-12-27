@@ -7,23 +7,32 @@
  *
  * Pipeline, in order:
  *   RenderPass
- *   N8AO        — film-quality ambient occlusion. This is what makes a blocky
- *                 procedural world stop looking like flat-shaded geometry: every
- *                 contact edge between wall, plinth, step and ground picks up a
- *                 soft occlusion term. Built-in SSAO looks like dirt; N8AO looks
- *                 like light not reaching a corner.
  *   Bloom       — half resolution. Only what is genuinely bright (sun off glass,
  *                 lamp filaments) is meant to bloom.
  *   Vignette    — near-free, adds lens realism.
  *   SMAA        — antialiasing last, after tone mapping.
  *   ToneMapping — ACES filmic, matching the look already approved, applied ONCE.
  *
- * Measured cost reference (192 desktop trials, Oct 2026): a full stack like this
- * adds roughly +0.5 ms to +2.2 ms per frame at 1440×900 depending on scene
- * complexity — i.e. it is affordable, but it is not free, which is why there are
- * quality tiers and why effects are *removed* rather than set to zero intensity.
- * (Bloom at intensity 0 still costs 16 draw calls and produces a pixel-identical
- * image — a real trap the research documents.)
+ * AMBIENT OCCLUSION IS GONE, AND IT IS NOT COMING BACK.
+ *
+ * N8AO used to sit between the render pass and the bloom. It was removed for the same
+ * reason the shadow map was: it paints shade that belongs to nothing. Measured on the
+ * B12 roof (a single flat box, one material, vertex normals exactly (0, 1, 0), nothing
+ * above it) the AO term darkened the near half of the roof by 17 % across a straight
+ * diagonal edge and left the far half alone — a black band lying on a sunlit roof that
+ * a player reads as a projected shadow. With `aoRadius = 0.01` the same frame is evenly
+ * lit to within 1/255, which is the proof that the band was the AO kernel and not the
+ * geometry, the albedo, the normal map or a caster. Halving the radius only halves the
+ * band; it never removes it.
+ *
+ * The band is intrinsic to screen-space AO at a grazing angle: the world-space radius
+ * covers many more pixels on the near side of a large flat surface than on the far side,
+ * so the kernel finds "occluders" that are really the surface's own neighbours. There is
+ * no setting that keeps contact shading and drops that, so the pass is gone.
+ *
+ * What lights the world instead: the sun (through the surface normal), the HDRI
+ * environment, and a hemisphere light standing in for bounce off the ground. Contact
+ * darkening at a wall/ground junction now comes from the normals alone.
  */
 
 import * as THREE from 'three';
@@ -41,7 +50,6 @@ import {
   BlendFunction,
   KernelSize
 } from 'postprocessing';
-import { N8AOPostPass } from 'n8ao';
 import type { Effect } from 'postprocessing';
 
 export type QualityTier = 'high' | 'medium' | 'low';
@@ -54,8 +62,6 @@ export interface PostFXOptions {
 }
 
 export interface PostFXSettings {
-  aoIntensity: number;
-  aoRadius: number;
   bloomIntensity: number;
   bloomThreshold: number;
   vignette: number;
@@ -70,7 +76,6 @@ export class PostFX {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
-  public ao: N8AOPostPass;
   private bloom: BloomEffect;
   private vignette: VignetteEffect;
   private hueSat: HueSaturationEffect;
@@ -102,28 +107,6 @@ export class PostFX {
 
     this.renderPass = new RenderPass(this.scene, this.camera);
 
-    // ---- Ambient occlusion -------------------------------------------------
-    this.ao = new N8AOPostPass(this.scene, this.camera, size.x, size.y);
-    /* N8AO's transparency-aware mode renders the SCENE A SECOND TIME per frame, into a
-     * separate target, so that glassy surfaces can receive occlusion. This world has no
-     * meaningful translucent geometry — the water tanks are opaque, the windows are opaque
-     * meshes with a dark reveal — so that second pass was drawing the whole campus to get
-     * nothing. Switching it off is a straight win with no visual change at all, which is the
-     * only kind of optimisation worth having here. */
-    (this.ao as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false;
-    this.ao.configuration.transparencyAware = false;
-    this.ao.configuration.aoRadius = 1.6;
-    // N8AO multiplies its term into the colour, so at 2.4 the whole frame lost about a
-    // stop: every sunny facade rendered mid-grey and the sunlit/shaded contrast that makes
-    // a photograph look real disappeared. 1.35 keeps the contact shading and gives the
-    // light back. Same reason intensity is easy to overdo in three's SSAO too.
-    this.ao.configuration.intensity = 1.35;
-    this.ao.configuration.distanceFalloff = 1.0;
-    this.ao.configuration.aoSamples = this.tier === 'high' ? 16 : 8;
-    this.ao.configuration.denoiseSamples = this.tier === 'high' ? 8 : 4;
-    this.ao.configuration.denoiseRadius = this.tier === 'high' ? 12 : 8;
-    this.ao.configuration.halfRes = this.tier !== 'high';
-
     // ---- Bloom (half resolution) -------------------------------------------
     this.bloom = new BloomEffect({
       blendFunction: BlendFunction.ADD,
@@ -147,8 +130,8 @@ export class PostFX {
      * The world was reading washed out -- everything mid-tone, nothing saturated, which
      * is the characteristic look of an ungraded render next to a photograph. These two
      * effects are the whole grade: a little saturation so the terracotta brick and the ivy
-     * read as colour rather than as tinted grey, and a little contrast so the AO and the
-     * sun shadow have something to sit against. */
+     * read as colour rather than as tinted grey, and a little contrast so the sunlit and
+     * shaded faces have something to sit against. */
     this.hueSat = new HueSaturationEffect({ hue: 0.0, saturation: 0.16 });
     this.contrast = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.12 });
 
@@ -164,18 +147,16 @@ export class PostFX {
 
     void prevTone;
 
-    // Order matters. AO first (it needs clean depth), then everything else merged.
     this.bloomPass = new EffectPass(this.camera, this.bloom);
     this.vignettePass = new EffectPass(this.camera, this.vignette);
     this.mainPass = new EffectPass(this.camera, this.tone, this.smaa, this.hueSat, this.contrast);
 
     this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.ao);
-    // NOTE: a separate HueSaturation+BrightnessContrast EffectPass inserted after the AO
-    // pass blacked out the whole frame on the Radeon/Vulkan capture path
-    // (renderer.info.render.calls dropped to 1 and readPixels returned pure black). The
-    // grade is therefore folded into the existing merged main pass instead of adding a
-    // pass of its own -- one pass, same result, and no fragile ordering.
+    // NOTE: a separate HueSaturation+BrightnessContrast EffectPass inserted here blacked
+    // out the whole frame on the Radeon/Vulkan capture path (renderer.info.render.calls
+    // dropped to 1 and readPixels returned pure black). The grade is therefore folded into
+    // the existing merged main pass instead of adding a pass of its own -- one pass, same
+    // result, and no fragile ordering.
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.vignettePass);
     this.composer.addPass(this.mainPass);
@@ -196,22 +177,16 @@ export class PostFX {
   public applyTier(tier: QualityTier): void {
     this.tier = tier;
     if (tier === 'high') {
-      this.ao.configuration.halfRes = false;
-      this.ao.configuration.aoSamples = 16;
       this.bloom.intensity = 0.42;
       this.setEffectEnabled(this.bloomPass, this.bloom, true);
       this.setEffectEnabled(this.vignettePass, this.vignette, true);
       this.setEffectEnabled(this.mainPass, this.smaa, true);
     } else if (tier === 'medium') {
-      this.ao.configuration.halfRes = true;
-      this.ao.configuration.aoSamples = 8;
       this.bloom.intensity = 0.3;
       this.setEffectEnabled(this.bloomPass, this.bloom, true);
       this.setEffectEnabled(this.vignettePass, this.vignette, true);
       this.setEffectEnabled(this.mainPass, this.smaa, true);
     } else {
-      this.ao.configuration.halfRes = true;
-      this.ao.configuration.aoSamples = 4;
       this.setEffectEnabled(this.bloomPass, this.bloom, false);
       this.setEffectEnabled(this.vignettePass, this.vignette, true);
       this.setEffectEnabled(this.mainPass, this.smaa, false); // tone mapping must always run
@@ -248,22 +223,19 @@ export class PostFX {
     (pass as unknown as { setEffects(e: Effect[]): void }).setEffects(next);
   }
 
-  /** SMAA on/off, driven by the frame-rate governor; the highest-cost single effect after AO. */
+  /** SMAA on/off, driven by the frame-rate governor; the highest-cost single effect left. */
   public setSmaa(on: boolean): void {
     this.setEffectEnabled(this.mainPass, this.smaa, on);
   }
 
-  /**
-   * The AO settings object, so the governor can retune sample counts without knowing
-   * anything about n8ao. Mutating it in place is enough — the pass re-reads it each frame.
-   */
+  /** Always null: there is no AO pass to retune. The governor skips the block. */
   public aoConfig(): {
     halfRes: boolean;
     aoSamples: number;
     denoiseSamples: number;
     denoiseRadius: number;
   } | null {
-    return (this.ao?.configuration ?? null) as never;
+    return null;
   }
 
   /** Enable/disable the colour grade at runtime (grade effects live in the main pass). */
@@ -274,8 +246,6 @@ export class PostFX {
 
   public get settings(): PostFXSettings {
     return {
-      aoIntensity: this.ao.configuration.intensity,
-      aoRadius: this.ao.configuration.aoRadius,
       bloomIntensity: this.bloom.intensity,
       bloomThreshold: this.bloom.luminanceMaterial.threshold,
       vignette: this.vignette.darkness,
@@ -285,8 +255,6 @@ export class PostFX {
 
   /** Live tuning, same pattern as the weapon system. */
   public tune(s: Partial<PostFXSettings>): PostFXSettings {
-    if (s.aoIntensity !== undefined) this.ao.configuration.intensity = s.aoIntensity;
-    if (s.aoRadius !== undefined) this.ao.configuration.aoRadius = s.aoRadius;
     if (s.bloomIntensity !== undefined) this.bloom.intensity = s.bloomIntensity;
     if (s.bloomThreshold !== undefined) this.bloom.luminanceMaterial.threshold = s.bloomThreshold;
     if (s.vignette !== undefined) this.vignette.darkness = s.vignette;
@@ -296,7 +264,6 @@ export class PostFX {
 
   public setSize(w: number, h: number): void {
     this.composer.setSize(w, h);
-    this.ao.setSize(w, h);
   }
 
   /** Render the world through the composer. Call the weapon overlay AFTER this. */
@@ -313,6 +280,5 @@ export class PostFX {
 
   public dispose(): void {
     this.composer.dispose();
-    this.ao.dispose();
   }
 }

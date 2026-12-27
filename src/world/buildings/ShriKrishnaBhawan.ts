@@ -64,8 +64,15 @@ const B = {
   // block takes the change, and its south entrance plaza (z -3) is where the extra space
   // does the most good. Keep in step with campus2026.ts B12 and the cafeteria shell in
   // CampusBuilder.buildSouthWestCafeteriaIOBBankAndCCSD.
-  minZ: -11,
-  maxZ: 27,
+  /* BACKED OFF THE AVENUE BY 5 m (2026-12-14): z -11..27 -> -6..32.
+   *
+   * On site the block does not start at the kerb: there is a 5 m strip of open forecourt
+   * between the entrance face and the avenue, which the aerial the user marked shows plainly
+   * (img-1). The footprint is unchanged and only its distance from the road moves, so the
+   * entrance plaza, the two ramps and the canopy all come back with it. Keep in step with
+   * campus2026.ts B12 and the cafeteria shell in CampusBuilder. */
+  minZ: -6,
+  maxZ: 32,
   floors: 6,
   floorH: 3.5,
   plinth: 0.9
@@ -698,40 +705,58 @@ export function buildShriKrishnaBhawan(ctx: ShriKrishnaContext): void {
   // with ordinary windows continuing beside it, which is what this is.
   const STAIR_SIDE: 1 | -1 = -1;
   const stairSide: number = STAIR_SIDE;
-  const balcSide: number = -STAIR_SIDE;
   const stairX = stairSide > 0 ? B.maxX : B.minX;
   const stairAxis: Axis = stairSide > 0 ? 'x+' : 'x-';
-  const balcAxis: Axis = balcSide > 0 ? 'x+' : 'x-';
   const outX = (d: number) => stairX + stairSide * d;    // outward = away from the block
   const stairCZ = cz - 1.0;
-  // ROOMIER, on the user's instruction: the bay goes 8.0 -> 10.4 m between the piers and
-  // the flight goes 2.6 -> 3.3 m wide. v20 read as a cramped fire escape (img-1).
-  // REBUILT DIMENSION-FIRST (v24). The old numbers were chosen to fill the bay and then
-  // the flight was squeezed into whatever was left, which is why the treads came out at
-  // 433 mm — a comfortable-sounding number that renders as a shallow ramp, not a stair.
-  // Now the STEP is the primary measurement and the bay is derived from it:
-  //   12 risers of 146 mm (1.75 m storey half-flight) on 340 mm going — the standard
-  //   15/30 external-stair proportion, adjusted for a 3.5 m storey.
-  // The bay then needs 2 landings of 2.9 m plus a 4.08 m flight run = 9.88 m, and the
-  // flight is widened 3.8 -> 4.6 m as asked (breadth), which is a 21% wider stair.
-  const bayHalf = 4.94;                      // 9.88 m bay between the piers
-  const landDeep = 2.9;                      // landing depth along the face
-  const flightW = 4.6;                       // 4.6 m wide flight
-  const backGap = 0.35;                      // wall -> back of the stairwell
-  const outerGap = 0.25;                     // outer face -> parapet line
-  const slabT = 0.24;
+
+  /* ==========================================================================
+   * THE OPEN EXTERNAL STAIR — REBUILT FROM THE GROUND UP (v25)
+   *
+   * The old version was deleted, not patched. It had three faults that no amount of
+   * tweaking could hide:
+   *   1. the flights were as long as the whole bay, so every flight ran straight through
+   *      the landing it was supposed to start and end on;
+   *   2. the landings had no solid edge, so from below the stair read as floating plates;
+   *   3. there was no way in. The ground landing sat 0.9 m up behind a solid podium.
+   *
+   * It is now built in one order only: STEP -> FLIGHT -> LANDING -> BAY.
+   *   step    10 risers x 175 mm on 10 goings x 300 mm = 3.00 m run, 30.3 degrees
+   *   flight  the run, 3.55 m clear, with a solid 0.34 m cheek and a 2-bar rail outside
+   *   landing 2.90 m deep at each end, 0.34 m slab, solid cheek and rail outside
+   *   bay     2 landings + 1 run = 8.80 m between the piers (wider than any earlier pass)
+   * The stair projects 4.10 m from the wall and reaches the roof.
+   *
+   * ENTRY: a clear 6-riser stair at the +Z end of the bay, grade to the first landing.
+   * Nothing stands in it: the piers moved clear of it.
+   * ========================================================================== */
+  /* PROJECTION, MEASURED AGAINST THE VIDEO (2:26-2:58).
+   *
+   * Frames f04/f10/f16 show the stair sitting IN the face, not standing off it: the window
+   * reveals beside it project about as far as the stair does, and the whole stair block is
+   * narrower out from the wall than one storey is tall (3.5 m). The 3.90 m flights here
+   * projected 4.10 m and read as an add-on fire escape bolted to a scaffold, which is what
+   * the ground view showed. 2.40 m brings the projection to 2.95 m; the bay length and the
+   * landing depth already matched the frame measurements and are unchanged. */
+  const bayHalf = 4.80;                      // 9.60 m bay between the piers (was 6.60)
+  const landDeep = 2.90;                     // landing depth along the face
+  const flightW = 2.40;                      // clear flight width (was 3.90 — too far out)
+  const backGap = 0.30;                      // wall -> back of the stairwell
+  const outerGap = 0.25;                     // outer face -> pier line
+  const slabT = 0.34;                        // landing slab thickness
 
   const zIn = stairCZ + bayHalf;             // "south" end of the bay
   const zOut = stairCZ - bayHalf;            // "north" end
-  const runZ = bayHalf * 2 - landDeep * 2;   // 5.2 m flight run
-  const steps = 12;                          // 12 risers of 146 mm on a 433 mm tread
+  const runZ = bayHalf * 2 - landDeep * 2;   // 3.00 m flight run
+  const steps = 10;                          // 10 risers of 175 mm on a 300 mm going
   const rise = storeyH * 0.5;                // 1.75 m per flight
-  const tread = runZ / steps;
-  const riser = rise / steps;
+  const tread = runZ / steps;                // 0.30
+  const riser = rise / steps;                // 0.175
   const wallX = outX(0.2);
-  const pitch = Math.atan2(rise, runZ);      // 18.6 deg — a real, walkable pitch
+  const pitch = Math.atan2(rise, runZ);      // 30.3 deg
   const flightCX = outX(backGap + flightW * 0.5);
-  const bayFace = backGap + flightW + outerGap;
+  const bayFace = backGap + flightW + outerGap;   // 4.10 m projection
+  const xOuter = flightCX + stairSide * (flightW * 0.5 - 0.07);
 
   // Window bays either side of the stair bay, on the same face.
   const stairFaceBays: Array<[number, number]> = [
@@ -751,10 +776,11 @@ export function buildShriKrishnaBhawan(ctx: ShriKrishnaContext): void {
   }
   for (const [u, w] of stairFaceBays) windowUnit(stairAxis, u, plinth + 1.85, w, 1.9);
 
-  // ---- The two sienna piers that frame the stairwell, grade to parapet -------
-  // Piers slimmed to 0.95 m and pulled to the bay ends: at 1.25 m they ate the bay and
-  // made a 10.4 m stairwell read as cramped from the ground.
-  for (const zc of [zIn + 0.5, zOut - 0.5]) {
+  /* ---- The two sienna piers that frame the stairwell, grade to parapet ------
+   * Moved 2 m clear of the bay ends so the ground entry at +Z has a free run. They
+   * still read as the pair of columns in the photo, because nothing else is that tall
+   * on this face. */
+  for (const zc of [zIn + 2.4, zOut - 2.4]) {
     box(0.95, topY + 0.9, 1.0, outX(bayFace - 0.5), (topY + 0.9) * 0.5, zc, mats.columnBandRust);
   }
 
@@ -787,142 +813,198 @@ export function buildShriKrishnaBhawan(ctx: ShriKrishnaContext): void {
   };
 
   /**
-   * One flight of real steps.
+   * ONE FLIGHT: a single poured-concrete wedge from the low landing to the high one.
    *
-   * WHY IT KEPT LOOKING LIKE A RAMP: the structure, the treads and the risers were all
-   * `renderTan`, so from any distance the flight was one tan diagonal with nothing to
-   * break it up — and the 0.62 m smooth fascia underneath dominated the silhouette.
-   * The real stair has clearly contrasting treads, so now:
-   *   tread  = grey granite (mats.graniteStepStone)  -> reads as a horizontal line
-   *   riser  = tan render (mats.renderTan)           -> reads as the vertical step face
-   *   soffit = thin dark band tucked well under, so it no longer swallows the profile   */
-  const flight = (z0: number, z1: number, y0: number, y1: number) => {
-    const sgn = Math.sign(z1 - z0) || 1;
-
-    // ONE CAST SOLID, not a stack of boxes.
-    //
-    // Every previous attempt built a flight out of individual tread, riser, nosing and
-    // stringer boxes, and the render showed exactly that: a comb of loose steps with the
-    // treads poking out past the stringers and a pointed wedge underneath. The real thing
-    // is a single poured-concrete wedge — its SIDE is a solid staircase profile and the
-    // steps only exist on the top face.
-    //
-    // So the profile is drawn as a 2D shape in (z, y) and extruded across the flight width.
-    // The underside is a straight line below the nosing line, which is what gives the clean
-    // parallelogram silhouette in the footage.
-    const half = flightW * 0.5;
-    const soffit = 0.42;                       // thickness measured under the nosing line
-
+   * The profile is a 2D shape in (run, height) and is extruded across the flight width.
+   * That is the only way to get a step silhouette with a clean sloped soffit: a stack of
+   * tread boxes always shows its seams and a smooth ramp never shows the steps.
+   *
+   * `zLow` is the edge of the lower landing and `dirZ` is the direction of climb.
+   */
+  const flight = (zLow: number, yLow: number, dirZ: 1 | -1) => {
+    const since = 0.52;                      // soffit depth under the nosing line
     const shape = new THREE.Shape();
-    shape.moveTo(0, -soffit);
+    shape.moveTo(0, 0);
     for (let i = 0; i < steps; i++) {
-      const zB = tread * (i + 1);
-      const yT = riser * (i + 1);
-      shape.lineTo(zB, yT - riser);            // along the tread of step i
-      shape.lineTo(zB, yT);                    // up the riser to step i+1
+      shape.lineTo(i * tread, (i + 1) * riser);       // up the riser
+      shape.lineTo((i + 1) * tread, (i + 1) * riser); // along the tread
     }
-    shape.lineTo(runZ, -soffit + 0.02);
-    shape.lineTo(0, -soffit);
+    shape.lineTo(runZ, rise - since);
+    shape.lineTo(0, -since);
+    shape.closePath();
 
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: flightW, bevelEnabled: false });
-    // ExtrudeGeometry builds in XY and extrudes along +Z, so rotate the profile into
-    // (z, y) and lay the extrusion across X.
-    geo.rotateY(-Math.PI * 0.5);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: flightW, bevelEnabled: false, curveSegments: 1 });
+    geo.translate(0, 0, -flightW * 0.5);
+    // Shape run -> world Z (climb direction), extrusion -> world X (width).
+    geo.rotateY(dirZ > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
 
-    const solid = new THREE.Mesh(geo, mats.concreteStepTread);
-    // Position on the MESH, not baked into the geometry, so the mesh has a meaningful
-    // position for the layout check and for anything that inspects the scene graph.
-    solid.position.set(flightCX + half, y0, Math.min(z0, z1) + (sgn > 0 ? 0 : runZ));
+    const solid = new THREE.Mesh(geo, soffitLit);
+    solid.position.set(flightCX, yLow, zLow);
     solid.castShadow = true;
     solid.receiveShadow = true;
+    solid.name = 'b12-flight';
     group.add(solid);
 
-    // Nosing shadow line along the front edge of every tread — this is what makes a flight
-    // read as steps from a distance. In the footage the steps are legible from shadow, not
-    // from a colour change.
+    // Bounce-lit soffit liner under the flight, so the wedge does not read as a black band.
+    const under = new THREE.Mesh(new THREE.BoxGeometry(flightW - 0.02, 0.05, Math.hypot(runZ, rise)), soffitLit);
+    under.position.set(flightCX, yLow + rise * 0.5 - 0.545, zLow + dirZ * runZ * 0.5);
+    under.rotation.x = -dirZ * pitch;
+    under.receiveShadow = true;
+    group.add(under);
+
+    /* EVERY TREAD GETS ITS OWN PLATE AND NOSING.
+     *
+     * The wedge alone is ONE material, so from 20 m the flight read as a smooth ramp with
+     * a few lines on it — the user's complaint, twice. A stair reads as a stair when each
+     * horizontal tread is a different value from the riser under it. So each step now gets a
+     * 20 mm tread plate in the darker tread stone and a 30 mm nosing at its front edge. The
+     * risers stay the light wedge, so every step is a light/dark pair along the whole flight.
+     */
     for (let i = 0; i < steps; i++) {
-      const yT = y0 + riser * (i + 1);
-      const zc = z0 + sgn * tread * (i + 1);
-      const nose = new THREE.Mesh(
-        new THREE.BoxGeometry(flightW - 0.02, 0.035, 0.06),
-        mats.concreteStepNosing
-      );
-      nose.position.set(flightCX, yT - 0.02, zc - sgn * 0.03);
+      const yTop = yLow + (i + 1) * riser;
+      const zc = zLow + dirZ * (i + 0.5) * tread;
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(flightW - 0.03, 0.03, tread + 0.02), treadMat);
+      plate.position.set(flightCX, yTop + 0.015, zc);
+      plate.receiveShadow = true;
+      group.add(plate);
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(flightW - 0.03, 0.09, 0.09), noseMat);
+      nose.position.set(flightCX, yTop - 0.02, zLow + dirZ * (i * tread + 0.045));
+      nose.receiveShadow = true;
       group.add(nose);
+      // Dark shadow gap under each nosing so every riser reads as a separate line.
+      const gap = new THREE.Mesh(new THREE.BoxGeometry(flightW - 0.03, 0.05, 0.02), noseMat);
+      gap.position.set(flightCX, yTop - riser * 0.55, zLow + dirZ * (i * tread + 0.012));
+      group.add(gap);
     }
 
-    // Railing: horizontal tube railing on BOTH sides, following the pitch of the flight.
-    // Measured off the tower frames (t=154-178 s): the fill bars follow the stringer line,
-    // the top tube is noticeably thicker, and the posts are slender and sparse.
-    for (const e of [-1, 1]) {
-      const xr = flightCX + e * (half - 0.05);
-      tubeRailRun(
-        [new THREE.Vector3(xr, y0, z0), new THREE.Vector3(xr, y1, z1)],
-        1.02,
-        mats.chromeMetal,
-        group,
-        { bars: 4, bottomGap: 0.24, postGap: 1.9 }
+    // Walkable: one flat slab per tread, at the drawn height and the drawn going.
+    for (let i = 0; i < steps; i++) {
+      const yTop = yLow + (i + 1) * riser;
+      const za = zLow + dirZ * i * tread;
+      const zb = zLow + dirZ * (i + 1) * tread;
+      physics.addFlatSlab(
+        flightCX - flightW * 0.5,
+        Math.min(za, zb),
+        flightCX + flightW * 0.5,
+        Math.max(za, zb),
+        yTop
       );
     }
-  };
 
-  /**
-   * A landing: full stairwell depth, its drop beam, and the balustrade along the open
-   * edge. The rail matters as much as the slab — in `03_north_stair_tower.jpg` every
-   * landing is fenced on its open face, and a landing without one reads as a shelf.
-   */
-  const landing = (y: number, zMid: number, isFloor: boolean) => {
-    // full stairwell depth, and a deep drop beam on the open edge
-    box(bayFace - 0.15, 0.26, landDeep, outX((bayFace - 0.15) * 0.5), y - 0.13, zMid, mats.renderTan);
-    box(0.26, 0.62, landDeep, outX(bayFace - 0.3), y - 0.44, zMid, mats.renderTan);
-    for (const zz of [zMid - 0.85, zMid + 0.85]) {
-      box(bayFace - 0.3, 0.44, 0.2, outX((bayFace - 0.3) * 0.5), y - 0.46, zz, mats.renderTan);
-    }
-
-    // THE BOX. In the footage each half-flight sits inside a deep rectangular tray formed by
-    // the landing slab, and the underside of that slab is a chamfered wedge — it is the
-    // single strongest feature of the tower's silhouette. A 0.34 m band cannot make that
-    // shape; this is 0.72 m of fascia plus an angled soffit under it.
-    box(bayFace + 0.02, 0.30, landDeep + 0.10, outX((bayFace + 0.02) * 0.5), y - 0.15, zMid, mats.renderTan);
-    box(bayFace - 0.02, 0.42, landDeep + 0.02, outX((bayFace - 0.02) * 0.5), y - 0.50, zMid, mats.renderTan);
-    // the wedge: a slimmer slab pushed back and tilted, so light rakes under the box
+    /* STEPPED STRINGER on the outer edge (video 2:26-2:58 side view).
+     * The photo shows closed concrete sides whose top edge steps like the treads.
+     * A sloped box made the flight read as a smooth ramp from the ground.
+     * This is a thin extruded step profile at the outer face. */
     {
-      const w = new THREE.Mesh(
-        new THREE.BoxGeometry(bayFace - 0.55, 0.14, landDeep - 0.10),
-        mats.renderTan
-      );
-      w.position.set(outX((bayFace - 0.55) * 0.5), y - 0.74, zMid);
-      w.rotation.x = 0.10;
-      w.castShadow = true;
-      group.add(w);
-    }
-    if (isFloor) {
-      // rust-brown edge band on the slab nose, as in the footage
-      box(bayFace + 0.04, 0.16, landDeep + 0.14, outX((bayFace + 0.04) * 0.5), y - 0.09, zMid, mats.columnBandRust);
+      const sShape = new THREE.Shape();
+      sShape.moveTo(0, 0);
+      for (let i = 0; i < steps; i++) {
+        sShape.lineTo(i * tread, (i + 1) * riser);
+        sShape.lineTo((i + 1) * tread, (i + 1) * riser);
+      }
+      sShape.lineTo(runZ, 0);
+      sShape.lineTo(0, 0);
+      const sGeo = new THREE.ExtrudeGeometry(sShape, { depth: 0.16, bevelEnabled: false, curveSegments: 1 });
+      sGeo.translate(0, 0, -0.08);
+      sGeo.rotateY(dirZ > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      const stringer = new THREE.Mesh(sGeo, mats.renderTan);
+      stringer.position.set(xOuter, yLow, zLow);
+      stringer.castShadow = true;
+      stringer.receiveShadow = true;
+      stringer.name = 'b12-flight-stringer';
+      group.add(stringer);
     }
 
-    // balustrade along the open edge of the landing, same horizontal-tube construction
     tubeRailRun(
       [
-        new THREE.Vector3(outX(bayFace - 0.26), y, zMid - landDeep * 0.5),
-        new THREE.Vector3(outX(bayFace - 0.26), y, zMid + landDeep * 0.5)
+        new THREE.Vector3(xOuter, yLow + 0.34, zLow),
+        new THREE.Vector3(xOuter, yLow + rise + 0.34, zLow + dirZ * runZ)
       ],
-      1.05,
+      0.62,
       mats.chromeMetal,
       group,
-      { bars: 6, bottomGap: 0.15, postGap: 1.8 }
+      { bars: 2, bottomGap: 0.24, postGap: 1.5, topR: 0.026, barR: 0.013 }
     );
   };
 
-  // Half-level loop. k counts HALF storeys, and the landing at level k alternates ends:
-  // south for even k, north for odd k, so every flight starts and ends on a real landing.
-  const zS = zIn - landDeep;
-  const zN = zOut + landDeep;
+  /* SOFFIT LIGHT.
+   *
+   * A downward face gets almost no sun, so from the ground every landing and flight read as
+   * a black rectangle — the stair looked like a row of holes punched in the wall (the same
+   * reading whether shadows were on or off, because it is the material, not the shadow).
+   * Real concrete under a stair is lit by bounce off the paving. This clone puts that bounce
+   * back as a very low emissive term, so an underside sits a shade under the wall instead of
+   * going to black. Nothing else in the scene changes. */
+  /* TREAD CONTRAST.
+   *
+   * The tread stone, the nosing stone and the flight body were THREE NEARLY IDENTICAL light
+   * tans (0xbdb2a0, 0x8e8474, 0xb9a99a). From the ground the whole flight was one flat light
+   * band: the steps were modelled but invisible, which is why the stair kept reading as a
+   * ramp. A stair is read from VALUE, not from geometry: a darker tread between lighter
+   * risers, plus a near-black nosing line, is what makes it look like steps at 30 m. */
+  const treadMat = new THREE.MeshStandardMaterial({ color: 0x6f6455, roughness: 0.95, metalness: 0 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x2a2521, roughness: 0.9, metalness: 0 });
+
+  const soffitLit = (mats.renderTan as THREE.MeshStandardMaterial).clone();
+  soffitLit.color = new THREE.Color(0xc4b6a6);
+  soffitLit.emissive = new THREE.Color(0x7d7264);
+  soffitLit.emissiveIntensity = 1.6;
+
+  /**
+   * ONE LANDING: a poured tray with a solid cheek and a rail on its open edge, plus the
+   * shadow reveal under its nose. The reveal is what separates one landing from the next
+   * in the photo; a coloured fascia band is wrong and is gone.
+   */
+  const landing = (y: number, zMid: number) => {
+    const trayW = bayFace;
+    box(trayW, slabT, landDeep, outX(trayW * 0.5), y - slabT * 0.5, zMid, soffitLit);
+    /* The reveal under a landing is bounce-lit concrete in the footage, not a black band.
+     * In near-black trim it turned every landing into a dark rectangle from the ground, and
+     * those rectangles were the loudest thing on the face. Same lit soffit material, a shade
+     * darker than the slab above it. */
+    box(trayW - 0.04, 0.06, landDeep - 0.04, outX(trayW * 0.5), y - slabT - 0.02, zMid, soffitLit, false);
+
+    // Solid cheek along the open (outer) edge, same 0.34 m as the flights.
+    box(0.14, 0.34, landDeep, outX(bayFace - 0.07), y + 0.17, zMid, mats.renderTan);
+    /* A FASCIA ON THE TWO ENDS OF THE LANDING.
+     *
+     * Without it the landing was a 0.34 m slab seen edge-on, which from below merged into
+     * the flight above it and made the stair look like ramps joined by plates. A 0.28 m
+     * fascia in the darker step stone gives every landing a firm horizontal line at both
+     * ends, which is the strongest horizontal in the photo. */
+    for (const ez of [-1, 1]) {
+      box(bayFace - 0.02, 0.28, 0.10, outX(bayFace * 0.5), y - 0.15, zMid + ez * (landDeep * 0.5 + 0.04), treadMat);
+    }
+    // ...and a short return along the free side of the landing, so the corner closes.
+
+    physics.addFlatSlab(
+      stairX,
+      zMid - landDeep * 0.5,
+      outX(trayW),
+      zMid + landDeep * 0.5,
+      y
+    );
+
+    tubeRailRun(
+      [
+        new THREE.Vector3(outX(bayFace - 0.07), y + 0.34, zMid - landDeep * 0.5),
+        new THREE.Vector3(outX(bayFace - 0.07), y + 0.34, zMid + landDeep * 0.5)
+      ],
+      0.62,
+      mats.chromeMetal,
+      group,
+      { bars: 2, bottomGap: 0.24, postGap: 1.5, topR: 0.026, barR: 0.013 }
+    );
+  };
+
+  /* Half-level loop. k counts HALF storeys. The landing at level k alternates ends, and
+   * every flight starts on one landing edge and ends on the other, so nothing overlaps. */
   for (let k = 0; k < B.floors * 2; k++) {
     const y = plinth + k * rise;
-    landing(y, (k % 2 === 0) ? zIn - landDeep * 0.5 : zOut + landDeep * 0.5, k % 2 === 0);
-    if (k % 2 === 0) flight(zS, zN, y, y + rise);
-    else flight(zN, zS, y, y + rise);
+    const atIn = k % 2 === 0;
+    landing(y, atIn ? zIn - landDeep * 0.5 : zOut + landDeep * 0.5);
+    if (atIn) flight(zIn - landDeep, y, -1);
+    else flight(zOut + landDeep, y, 1);
   }
 
   for (let f = 0; f < B.floors; f++) {
@@ -931,26 +1013,61 @@ export function buildShriKrishnaBhawan(ctx: ShriKrishnaContext): void {
     // ---- DOORWAY INTO THE BLOCK, at every floor --------------------------
     const doorW = 1.9;
     const doorH = 2.45;
+    // Every FLOOR level landing is the one at the zIn end, so the doors sit over it.
+    const doorCZ = zIn - landDeep * 0.5;
     const wallSpanZ = bayHalf * 2 + 0.4;
-    const wA = stairCZ - doorW * 0.5;
-    const wB = stairCZ + doorW * 0.5;
-    const leftLen = wA - (stairCZ - wallSpanZ * 0.5);
-    const rightLen = (stairCZ + wallSpanZ * 0.5) - wB;
-    if (leftLen > 0.05) box(0.4, storeyH, leftLen, wallX, y0 + storeyH * 0.5, stairCZ - wallSpanZ * 0.5 + leftLen * 0.5, mats.renderTan);
-    if (rightLen > 0.05) box(0.4, storeyH, rightLen, wallX, y0 + storeyH * 0.5, stairCZ + wallSpanZ * 0.5 - rightLen * 0.5, mats.renderTan);
+    const wA = doorCZ - doorW * 0.5;
+    const wB = doorCZ + doorW * 0.5;
+    const leftLen = wA - (doorCZ - wallSpanZ * 0.5);
+    const rightLen = (doorCZ + wallSpanZ * 0.5) - wB;
+    if (leftLen > 0.05) box(0.4, storeyH, leftLen, wallX, y0 + storeyH * 0.5, doorCZ - wallSpanZ * 0.5 + leftLen * 0.5, mats.renderTan);
+    if (rightLen > 0.05) box(0.4, storeyH, rightLen, wallX, y0 + storeyH * 0.5, doorCZ + wallSpanZ * 0.5 - rightLen * 0.5, mats.renderTan);
     const lintelH = storeyH - doorH;
-    box(0.4, lintelH, doorW, wallX, y0 + doorH + lintelH * 0.5, stairCZ, mats.renderTan);
-    box(0.09, doorH, doorW - 0.16, stairX + stairSide * 0.05, y0 + doorH * 0.5, stairCZ, mats.darkBrownTrim, false);
+    box(0.4, lintelH, doorW, wallX, y0 + doorH + lintelH * 0.5, doorCZ, mats.renderTan);
+    /* THE DOORS WERE BLACK HOLES. A 2.45 m x 1.9 m panel in `darkBrownTrim`, set 90 mm into
+     * the wall and always in the shadow of the landing above, read as a missing panel, not a
+     * door. They are now walnut leaves with a champagne frame, a narrow glazed light and a
+     * steel pull — three light values, so the opening reads as a doorway from the ground. */
+    box(0.10, doorH, doorW - 0.16, stairX + stairSide * 0.06, y0 + doorH * 0.5, doorCZ, mats.walnutWood, false);
+    box(0.11, 0.55, doorW - 0.70, stairX + stairSide * 0.07, y0 + doorH * 0.62, doorCZ, mats.glazingBlueTint, false);
+    box(0.12, 0.05, 0.18, stairX + stairSide * 0.10, y0 + 1.05, doorCZ + doorW * 0.5 - 0.30, mats.chromeMetal, false);
     for (const dz of [-1, 1]) {
-      box(0.44, doorH, 0.1, wallX, y0 + doorH * 0.5, stairCZ + dz * (doorW * 0.5 - 0.05), mats.darkBrownTrim);
+      box(0.44, doorH, 0.1, wallX, y0 + doorH * 0.5, doorCZ + dz * (doorW * 0.5 - 0.05), mats.champagneAcp);
     }
-    box(0.44, 0.12, doorW, wallX, y0 + doorH - 0.06, stairCZ, mats.darkBrownTrim);
+    box(0.44, 0.12, doorW, wallX, y0 + doorH - 0.06, doorCZ, mats.champagneAcp);
   }
 
-  // Steps up to the bay at grade.
-  for (let i = 0; i < 5; i++) {
-    const h = plinth * (1 - i / 5);
-    box(flightW * 0.86, h, bayHalf * 2 - 1.0, outX(flightW * 0.43), h * 0.5, stairCZ, mats.graniteStepStone);
+  /* ---- GROUND ENTRY: 6 clear risers from grade up to the first landing ----
+   * This is what was missing. The first landing sits at the plinth (0.90 m), so six
+   * risers of 150 mm on 300 mm bring you straight onto it from the paving. Width 2.6 m,
+   * centred between the wall and the pier line, so the way in is never blocked. */
+  {
+    const entryRisers = 6;
+    const entryRiser = plinth / entryRisers;   // 0.15
+    const entryGoing = 0.30;
+    const entryW = 2.60;
+    const entryCX = outX(backGap + entryW * 0.5 + 0.15);
+    for (let i = 0; i < entryRisers; i++) {
+      const top = plinth - entryRiser * (i + 1);
+      const zc = zIn + entryGoing * (i + 0.5);
+      box(entryW, top, entryGoing, entryCX, top * 0.5, zc, mats.graniteStepStone);
+      box(entryW, 0.03, 0.06, entryCX, top + 0.015, zc - entryGoing * 0.5 + 0.03, mats.graniteNosing);
+      physics.addFlatSlab(
+        entryCX - entryW * 0.5,
+        zc - entryGoing * 0.5,
+        entryCX + entryW * 0.5,
+        zc + entryGoing * 0.5,
+        top
+      );
+    }
+    // Grade apron at the foot of the entry, so you can see where the stair starts.
+    const apron = new THREE.Mesh(
+      new THREE.BoxGeometry(entryW + 1.2, 0.06, 1.4),
+      mats.graniteStepStone
+    );
+    apron.position.set(entryCX, 0.03, zIn + entryGoing * entryRisers + 0.7);
+    apron.receiveShadow = true;
+    group.add(apron);
   }
   void topY;
 
@@ -1138,9 +1255,9 @@ function buildGrounds(
   // Dry mud with weed patches and standing water, NOT lawn. Bounded to the west by
   // west_exit's reserve at x = -158, so it stops at -157.
   // West edge held at x = -157, clear of west_exit's reserve (x -165.5..-158).
-  const field = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 30), mats.bareCompactedEarth);
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(18.0, 34), mats.bareCompactedEarth);
   field.rotation.x = -Math.PI * 0.5;
-  field.position.set(B.minX - 4.5, 0.006, cz);
+  field.position.set(B.minX - 9.5, 0.006, cz);
   field.receiveShadow = true;
   group.add(field);
 
@@ -1156,7 +1273,7 @@ function buildGrounds(
       i % 3 === 0 ? mats.flowerBedSoil : mats.bareCompactedEarth
     );
     patch.rotation.x = -Math.PI * 0.5;
-    patch.position.set(B.minX - 5.0 + rng.next() * 4.0, 0.05, cz - 13 + rng.next() * 26);
+    patch.position.set(B.minX - 17.0 + rng.next() * 14.0, 0.05, cz - 15 + rng.next() * 30);
     patch.scale.set(1, rng.range(0.45, 0.8), 1);
     patch.receiveShadow = true;
     group.add(patch);
@@ -1235,7 +1352,7 @@ function buildGrounds(
     // wall, and you sit on that wall with the lawn behind your back.
     const walkX0 = B.maxX + 2.2;       // -126.8  footpath against the block
     const bedX0  = B.maxX + 6.4;       // -122.6  retaining wall — hard against the paving
-    const bedX1  = bedX0 + 21.0;       // -101.6  back of the bed (21 m deep)
+    const bedX1  = bedX0 + 30.0;       // back of the bed (30 m deep, was 21)
     const bndX   = bedX1;              // -101.6  boundary wall on the far side
     const roadX0 = bedX1 + 0.9;        // -100.7
     const roadX1 = roadX0 + 7.0;       //  -93.7

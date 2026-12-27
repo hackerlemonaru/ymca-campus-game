@@ -197,7 +197,10 @@ export const VERIFIED_BUILDINGS_2026: BuildingFootprint2026[] = [
      * where the footage puts it — and this block's own long north face is a plain soil
      * field, so this is the end that can take the extra 7 m. Its south forecourt, which is
      * the entrance plaza and the busiest side of it, gets 8 m deeper into the bargain. */
-    rect: [-150, -11, -130, 27],
+    /* BACKED 5 m OFF THE AVENUE (2026-12-14): -11..27 -> -6..32, footprint unchanged.
+     * The aerial shows a strip of open forecourt between this block and the road that the
+     * model did not have; the whole block moves back, the entrance plaza included. */
+    rect: [-150, -6, -130, 32],
     // SIX storeys, not five — counted off the 360 walk (ground + 5 balcony levels).
     // Video-verified, see reports/VIDEO_ANALYSIS_LOG.md entry 3.
     floors: 6,

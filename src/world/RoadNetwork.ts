@@ -87,22 +87,6 @@ export const VERIFIED_ROADS_2026: RoadSpec[] = [
     speedBreakers: [0.34, 0.72]
   },
   {
-    /* BANK APPROACH — SHORTENED.
-     *
-     * This ran from the west road to x = -100, i.e. right through the compound, to serve a
-     * bank building that no longer exists. It now stops at x = -150, the western edge of the
-     * ground the bank block used to occupy, so the compound behind Shri Krishna Bhawan stays
-     * open ground. It still links the west road to the Shri Krishna Bhawan forecourt, which
-     * is the approach the footage walks in on. */
-    id: 'bank_approach',
-    name: 'Shri Krishna Bhawan Approach (from the west road)',
-    // z follows B12, which moved 8 m south on 2026-11-21; this still lands on its forecourt.
-    rect: [-184, 22.5, -150, 29.5],
-    surface: 'paver',
-    kerbs: ['north', 'south'],
-    footpathW: 1.6
-  },
-  {
     /* GATE 2 DRIVE — CUT BACK TO A STUB.
      *
      * It used to run all the way from the west road to x = -90, i.e. straight across the
@@ -129,7 +113,7 @@ export const VERIFIED_ROADS_2026: RoadSpec[] = [
      * opening onto a service yard with a long lean-to canopy over a rear door, then a low
      * brick boundary wall well beyond it. Road and wall both move south; the block and the
      * rest of the campus are untouched. */
-    rect: [-178, 111, 167.5, 118.5],
+    rect: [-178, 135, 167.5, 142.5],
     surface: 'paver',
     centreLine: true,
     kerbs: ['north', 'south'],
@@ -140,7 +124,7 @@ export const VERIFIED_ROADS_2026: RoadSpec[] = [
   {
     id: 'east_perimeter',
     name: 'East Perimeter Road (→ Gate 3)',
-    rect: [160, -120, 167.5, 118.5],
+    rect: [160, -120, 167.5, 142.5],
     surface: 'paver',
     kerbs: ['west', 'east'],
     footpathW: 1.6,
@@ -149,7 +133,7 @@ export const VERIFIED_ROADS_2026: RoadSpec[] = [
   {
     id: 'east_connector',
     name: 'Hostel East Connector',
-    rect: [86, -20, 92.5, 118.5],
+    rect: [86, -20, 92.5, 142.5],
     surface: 'paver',
     kerbs: ['west', 'east'],
     footpathW: 1.5,
@@ -633,9 +617,9 @@ export class RoadNetwork {
   private buildDrainJunctions(root: THREE.Group): void {
     const junctions: [number, number][] = [
       [-158.5, -19.6],
-      [-158.5, 103.4],
-      [89.2, 103.4],
-      [163.7, 103.4],
+      [-158.5, 127.4],
+      [89.2, 127.4],
+      [163.7, 127.4],
       [63.5, -80.2],
       [-54.5, 16.2],
       [-54.5, 78.4]

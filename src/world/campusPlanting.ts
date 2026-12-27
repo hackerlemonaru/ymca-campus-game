@@ -81,7 +81,10 @@ export function buildCampusPlanting(): TreePlacement[] {
    * and no amount of "keep out of the court" logic removed it, because it was not in the
    * court: it was in the block's own forecourt. */
   const NEVER_PLANT: [number, number, number, number, string][] = [
-    [-63, 72, -45, 86, 'mechanical block entrance and flight']
+    [-63, 72, -45, 86, 'mechanical block entrance and flight'],
+    // Gate 1 (west wall, z -24) and the road into it. The wall row and the dense pass
+    // dropped a stand of trees straight across the gate opening, which is the user's img-4.
+    [-206, -50, -168, 6, 'Gate 1 entrance and approach']
   ];
   const excluded = (x: number, z: number): boolean =>
     NEVER_PLANT.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
@@ -137,8 +140,8 @@ export function buildCampusPlanting(): TreePlacement[] {
   avenueZ(24, 100, 41.6, 11.0, ['ashoka', 'neem', 'ashoka'], 1009);
   // 9) Girls' hostel approach road — clipped topiary, the formal hostel look
   avenue(98, 152, 60.6, 9.5, ['ficus_topiary', 'neem', 'ficus_topiary'], 1103, 0.5);
-  // 10) South boundary verge (outside the south exit road, Z = 112.4)
-  avenue(-152, 142, 113.6, 24.0, ['peepal', 'neem', 'gulmohar', 'peepal'], 1207, 0.9);
+  // 10) South boundary verge (north of the south exit road, which is now Z = 135..142.5)
+  avenue(-152, 142, 132.2, 24.0, ['peepal', 'neem', 'gulmohar', 'peepal'], 1207, 0.9);
   // 11) Library front garden symmetry
   cluster(
     [[-80, -14.6], [-46, -14.6], [-38, -14.6], [-30, -14.6]],
@@ -160,9 +163,9 @@ export function buildCampusPlanting(): TreePlacement[] {
   // ...but the 8 m margin, not a 50 m exclusion. The old box (x -160..-104, z -16..52)
   // sterilised the whole precinct beside the block, which is exactly why that side of the
   // map was empty and why the east garden could not be planted.
-  // B12's clearance moved south with the block: z -11..27 plus 9 m either end.
+  // B12's clearance follows the block: z -6..32 plus 9 m either end.
   const clearOfB12 = (x: number, z: number) =>
-    !(x > -157 && x < -121 && z > -19 && z < 35);
+    !(x > -157 && x < -121 && z > -15 && z < 41);
 
   // EAST GARDEN grove — the raised lawn behind the low retaining wall on the east flank
   // (360 walk, t=38-54 s). Mature trees at irregular spacing, a couple of them close
