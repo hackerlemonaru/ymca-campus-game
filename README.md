@@ -1,228 +1,443 @@
-# JCBUST YMCA Faridabad — 3D Open-World Sandbox
+<div align="center">
 
-A web-hosted, three.js reconstruction of **J.C. Bose University of Science & Technology, YMCA**
-(Sector 6, Faridabad) — the real 20-acre walled campus plus up to 300 m of surrounding city.
-It is a **sandbox**: no missions, no quests, no objectives. You walk around.
+# YMCA Faridabad — 3D Open-World Sandbox
 
-> **If you are an AI agent picking this up with zero context: read this whole file.**
-> Sections 3, 4 and 9 contain the hard-won constraints that will otherwise cost you an
-> entire working session to rediscover.
+**A browser-based, near-GTA-style reconstruction of J.C. Bose University of Science & Technology, YMCA (Sector 6, Faridabad) — the real 20-acre walled campus plus a 300 m ring of city around it.**
 
----
+[![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![WebGL 2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)](#)
+[![Assets CC0](https://img.shields.io/badge/assets-Poly%20Haven%20CC0-4CAF50)](https://polyhaven.com/)
+[![Platform](https://img.shields.io/badge/platform-desktop%20browser-0078D7?logo=googlechrome&logoColor=white)](#)
 
-## 1. Current status
+[Play locally](#-quick-start) · [Features](#-features) · [Screenshots](#-screenshots) · [Controls](#-controls) · [Architecture](#-architecture) · [Agent guide](AGENTS.md)
 
-| Part | Scope | Status |
-|---|---|---|
-| **1** | Campus: ground, roads, gates, buildings B01–B23, vegetation, interiors | **In progress** — accuracy passes ongoing |
-| 2 | Rigged FPS hands, 9-slot hotbar, M67 grenade, shatterable glass, shootable lights, Voronoi wall destruction | Not started (scope-locked by the user) |
-| 3 | Realistic Indian vehicles, 6-coach Violet Line Metro at X ≈ −205, 300 m city, 45+ NPCs | Not started |
-| 4 | 60 FPS optimisation, spatial WebAudio, Sun/Sunset/Night, deployment | Not started |
+</div>
 
-**Nothing from Part 2 exists yet.** There is no weapon system, no hotbar and no player-triggered
-destruction in `src/`. `DestructionSystem.ts` is wired up but only *registers* destructibles;
-nothing fires at them. If a user reports "guns not working", that is why — it is unimplemented,
-not broken.
+![YMCA campus aerial view](docs/screenshots/campus-aerial-south.jpg)
 
 ---
 
-## 2. Quick start
+## About
+
+This project rebuilds the YMCA Faridabad campus as a walk-around 3D sandbox in the browser.
+Every building footprint, road, gate, lawn and tree position comes from measured reference
+material: campus map data, an official campus map board, photo packs and the user's own
+walkthrough video.
+
+It is a **sandbox**. There are no missions, no quests and no objectives. You spawn outside
+Gate 1, walk into the campus, and do what you want — explore the 1969 red-brick spine, climb
+the stairs of Shri Krishna Bhawan, or test the weapon bar on shatterable glass and walls.
+
+> **For AI agents:** read [`AGENTS.md`](AGENTS.md) before touching anything. It is the full
+> zero-context handoff: system internals, tuned constants, debug hooks and open items.
+
+---
+
+## ✨ Features
+
+### World
+- **Verified campus layout** — buildings B01–B23, gates, perimeter walls and the 1969 academic spine, all placed from measured rectangles.
+- **Real roads with context** — asphalt and paver surfaces, kerbs, footpaths, drains, planters, zebra crossings, speed breakers. Roads are cut around building footprints, so a road never runs through a wall.
+- **Zoned ground** — explicit lawn, earth, paver and asphalt rectangles instead of one blanket green plane.
+- **Six tree species** with distinct silhouettes, instanced for speed and placed by an auditable planting table.
+- **Enterable buildings** — walkable slabs, stairs, doors, furniture. The canteen is the ground floor of Shri Krishna Bhawan (B12), as in real life.
+- **300 m city context** around the campus walls so the horizon is never empty.
+
+### Look and atmosphere
+- **PBR materials** — 36 CC0 texture sets (albedo, normal, roughness/ARM) mapped to every surface and retiled to real-world scale.
+- **Real-time IST sky** — sun position, sky colour and light colour follow the live Indian Standard Time clock, refreshed every minute. Dawn, midday, golden hour and night all blend smoothly.
+- **Post-processing** — SMAA, N8AO ambient occlusion, bloom and colour grade.
+- **Adaptive quality** — the frame governor trades resolution/scaling between `high`, `balanced` and `fast` tiers to hold the target frame rate (30 fps by default).
+
+### Player and movement
+- **Third-person character** with a rigged body (`sam.glb`) and blended clips: idle, walk, jog and sprint.
+- **GTA V speeds** — walk 1.6 m/s (Ctrl), jog 4.4 m/s, sprint 7.4 m/s (Shift), aimed ≈ 1.5 m/s. Clip tempos track the real speed, so the feet do not slide.
+- **Aim-down-sights**, fire kick, recoil, reload and weapon-switch motion as additive overlays on the arm bones.
+- **Both hands grip the weapon** — the finger curl axis is measured at load so each hand closes correctly.
+- **Spectator fly mode** (F), first/third person camera (M), jump, gravity, stair step-up.
+
+### Combat and destruction
+- **9-slot weapon bar** with real GLB models, each normalised to its real-world length.
+- **Visible fire effects** — muzzle flash light, muzzle smoke puffs, a tracer streak, impact dust and sparks, ejected shells, recoil and synthesised gunshot audio.
+- **Frag grenade** (slot 9) — lobbed and timed. The blast has a hot core, fire bodies, drifting smoke, a ground shockwave ring, a flash light and a scorch mark.
+- **Shootable world** — glass shatters, lights pop, walls break into Voronoi shards. Sound effects are synthesised with WebAudio.
+
+### UI
+- **HUD** with live coordinates, elevation, mode, IST time, zone name, live minimap, weapons bar and a transparent hotbar.
+- **FPS counter** in the bottom-left corner with the current quality tier.
+- **Teleport bookmarks** (14 landmarks) and time-of-day control.
+
+---
+
+## 📸 Screenshots
+
+All screenshots come from the project's own capture mode (`?capture=1`), rendered by the
+running build.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/campus-aerial-west.jpg" alt="Campus aerial view from the west"/><br/><sub><b>Campus aerial</b> — 1969 spine, track and surrounding city</sub></td>
+    <td width="50%"><img src="docs/screenshots/b12-shri-krishna-bhawan-aerial.jpg" alt="Shri Krishna Bhawan aerial"/><br/><sub><b>Shri Krishna Bhawan (B12)</b> — moved 5 m back from the road to match life</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/b12-shri-krishna-bhawan-front.jpg" alt="Shri Krishna Bhawan front"/><br/><sub><b>B12 front</b> — six storeys, main entrance and ramps</sub></td>
+    <td width="50%"><img src="docs/screenshots/main-avenue-hud.jpg" alt="Main Avenue with HUD"/><br/><sub><b>Main Avenue</b> — HUD, minimap, hotbar and weapon bar</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/pistol-aim.jpg" alt="Pistol aim three-quarter view"/><br/><sub><b>Pistol — aim</b> — both-hand grip, three-quarter view</sub></td>
+    <td width="50%"><img src="docs/screenshots/pistol-fire.jpg" alt="Pistol firing"/><br/><sub><b>Pistol — fire</b> — muzzle flash, light and recoil kick</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/rifle-aim.jpg" alt="Rifle aim pose"/><br/><sub><b>Rifle — aim</b> — long gun mounted in the shoulder, support hand on the foregrip</sub></td>
+  </tr>
+</table>
+
+---
+
+## 🚀 Quick start
+
+**Requirements:** Node.js 20+ and a desktop browser with WebGL 2.
 
 ```bash
-npm install --legacy-peer-deps     # REQUIRED: --legacy-peer-deps
-npm run dev                        # http://localhost:5173  (binds 0.0.0.0)
-npm run check                      # tsc --noEmit
-npm run audit                      # geometry/road/planting validation (see §7)
-npm run build                      # tsc && vite build
+# 1. Install dependencies — the flag is required
+npm install --legacy-peer-deps
+
+# 2. Make sure the asset folder is present (see Assets below)
+#    game-assets/ lives in the project root and is not stored in git
+
+# 3. Start the dev server
+npm run dev          # → http://localhost:5173
+
+# 4. Optional: validate the code and data
+npm run check        # type-check (tsc --noEmit)
+npm run audit        # building / road / planting validator
 ```
 
-`--legacy-peer-deps` is mandatory: `@dgreenheck/three-pinata@2.0.1` does not accept
-`three@0.186` as a peer dependency.
+### Two servers
 
-**`node_modules/` does not survive between sessions.** It is excluded from workspace snapshots,
-so every resumed session must re-run `npm install --legacy-peer-deps` before `npm run dev`.
+| Port | Server | What it shows | Command |
+| --- | --- | --- | --- |
+| **5173** | Vite dev server | Live `src/` — updates as you save | `npm run dev` |
+| **4173** | Production preview | A compiled build from `dist/` | `npm run prod` |
+
+`npm run prod` runs `tsc` first. If the code does not compile, the old `dist/` stays in place
+and port 4173 keeps serving the last good build. See [`docs/two-servers.md`](docs/two-servers.md).
+
+### Scripts
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Dev server on port 5173 |
+| `npm run build` | Type-check and build into `dist/` |
+| `npm run preview` | Serve the existing `dist/` on port 4173 |
+| `npm run prod` | Build, then serve `dist/` on port 4173 |
+| `npm run check` | `tsc --noEmit` plus the N8AO API check |
+| `npm run audit` | Geometry validation: trees in buildings, roads through walls, overlaps |
+| `npm run check:b12` | Validate the B12 (Shri Krishna Bhawan) placement |
+
+### Assets
+
+The art assets are **not stored in git** (about 128 MB):
+
+| Folder | Contents |
+| --- | --- |
+| `game-assets/characters/` | Rigged player body (`sam.glb`) |
+| `game-assets/weapons/realistic_guns/` | Nine weapon models |
+| `game-assets/textures_pbr/` | 36 CC0 PBR texture sets |
+| `game-assets/textures_hdri/` | Sky HDRIs |
+| `game-assets/props/` | Furniture, trees, vehicles and other props |
+
+`vite.config.ts` serves these folders through a small middleware — there is no `public/`
+directory. Drop `game-assets/` into the project root and the dev and preview servers pick it
+up. `tools/assets_pull.sh` can restore the folder from the authoring cache or a mirror.
+
+All models and textures come from **Poly Haven** and are **CC0 (public domain)**. The licence
+files are kept next to the assets.
 
 ---
 
-## 3. Environment gotchas (read before debugging)
+## 🎮 Controls
 
-1. **No headless screenshots.** Chromium *does* launch (libraries are staged in
-   `/home/user/syslibs`) and the page loads with **zero JS errors**, but SwiftShader crashes when
-   compositing this scene. Do not burn a session trying to capture pixels. Verify with
-   `npm run audit`, `npm run check` and `vite build` instead — and ask the user for screenshots.
-2. **`syslibs` is the fix for missing `.so` files.** `bpy` and Chromium both need it:
-   ```bash
-   export LD_LIBRARY_PATH=/home/user/syslibs
-   ```
-   These are extracted from Debian trixie packages. **Debian trixie uses `t64`-suffixed names**
-   (`libatk1.0-0t64`, `libasound2t64`, `libatspi2.0-0t64`); using the unsuffixed names is what
-   makes this look impossible. Fetch with `apt-get download <pkg>` (no root needed), then
-   `dpkg-deb -x`.
-3. **Blender works headless** via the `bpy` pip module:
-   ```bash
-   pip install bpy
-   export LD_LIBRARY_PATH=/home/user/syslibs
-   python3 -c "import bpy; print(bpy.app.version_string)"
-   ```
-   Export with `bpy.ops.export_scene.gltf(filepath=..., export_format='GLB')`.
-   This is the intended route for modelling buildings as real meshes rather than box assemblies.
-4. **`public/` must not be recreated.** Assets are served by a custom `vite.config.ts` middleware
-   that streams from sibling directories (see §5). Symlinks in `public/` do not survive snapshots.
-5. **`/tmp` is a small tmpfs.** Use `/var/tmp` for scratch work.
-6. **Bash loops over `mm:ss` strings fail** (leading-zero minutes parse as octal). Convert to
-   integer seconds first.
-7. **`.git/config` is wiped between sessions** — the workspace snapshot deliberately excludes it
-   because it stores the push token. The git history and commits survive, but the `origin` remote
-   does not. Re-add it before pushing:
-   ```bash
-   git remote add origin https://<user>:<token>@github.com/hackerlemonaru/ymca-faridabad-3d-world.git
-   git push -u origin main
-   ```
-   Commits made while the remote was missing are still in `git log` and will push fine.
+| Input | Action |
+| :--- | :--- |
+| **Click** the start overlay | Lock the pointer and play |
+| **W A S D** / arrow keys | Move |
+| **Ctrl** | Walk (1.6 m/s) |
+| **Shift** | Sprint (7.4 m/s) |
+| **Space** | Jump |
+| **Left mouse** | Fire (hold for automatic fire) |
+| **Right mouse** | Aim down sights |
+| **R** | Reload |
+| **1 – 9** / mouse wheel | Switch weapon (slot 9 is the frag grenade) |
+| **F** | Toggle spectator fly mode |
+| **T** | Cycle time of day (afternoon → sunset → night) |
+| **M** | Switch between third-person and first-person camera |
+
+While flying: **WASD** moves, **Space** rises, **Q** or **Ctrl** descends, **Shift** moves fast.
 
 ---
 
-## 4. Design rules learned from the user (do not violate)
+## 🔫 Weapons
 
-These came from explicit corrections. Each one wasted a review cycle.
+| Slot | Weapon | Class | Fire mode |
+| :---: | :--- | :--- | :--- |
+| 1 | 9mm Pistol | pistol | semi |
+| 2 | .44 Revolver | revolver | semi |
+| 3 | MP5 SMG | SMG | auto |
+| 4 | Pump Shotgun | shotgun | pump |
+| 5 | AK-47 Rifle | rifle | auto |
+| 6 | M4A1 Carbine | rifle | auto |
+| 7 | Bolt-Action Sniper | sniper | bolt |
+| 8 | AUG Bullpup | bullpup | auto |
+| 9 | M67 Frag Grenade | throwable | thrown |
 
-* **Never invent content.** Signage, shop units, menu boards, stencils and totems that are not
-  visible in the reference material have had to be deleted repeatedly. If it is not in a photo or
-  the walkthrough video, do not add it.
-* **Colours must be measured, not guessed.** Sample the reference images (see §8) and use the
-  measured value. The user's phrase was *"follow the building colour also the exact red one"*.
-* **The ground is zoned, not one lawn.** Blanket grass plus scattered patches reads as
-  "random grass blocks surfaced on the map". Use explicit surface rectangles.
-* **Trees must not repeat.** A single instanced canopy at slightly different scales is rejected as
-  "all trees don't look same". Six species with distinct silhouettes are used.
-* **Roads need context.** Kerbs, footpaths, drains, planters, markings and junctions — and every
-  road must actually connect. A road passing a building with no clearance is a bug.
-* **The canteen is the ground floor of Shri Krishna Bhawan (B12).** It is *not* a separate block.
-* **Scope is locked per part.** Do not start Part 2 until the user says so.
-* Keep interiors believable (a bank must look like a real bank).
-
----
-
-## 5. Architecture
-
-```
-ymca-3d-world/
-├── index.html                     loading overlay + HUD
-├── vite.config.ts                 serves ./game-assets, ./map-data, ./reference-images
-├── tools/audit.ts                 geometry validator (`npm run audit`)
-└── src/
-    ├── main.ts                    bootstrap: renderer, lights, HDR env, build, player, presets
-    ├── config/
-    │   ├── campus2026.ts          VERIFIED_BUILDINGS_2026 (B01–B23), VERIFIED_GATES
-    │   └── assets.ts              assetUrl() + CAMPUS_LANDMARKS (14 bookmarks)
-    ├── player/PlayerSandboxController.ts   pointer-lock walk, gravity, step-up, sprint
-    ├── audio/SoundFX.ts           WebAudio one-shots
-    ├── systems/DestructionSystem.ts        registers glass/lights/walls (Part 2 activates it)
-    └── world/
-        ├── MaterialLibrary.ts     all PBR materials; colours live here
-        ├── PropLibrary.ts         GLTF props + procedural furniture (picnic bench, chairs)
-        ├── BuildingKit.ts         buildEnterableBuilding(): facades, stairs, walkable slabs
-        ├── RoadNetwork.ts         VERIFIED_ROADS_2026 + clearance-aware road builder
-        ├── VegetationLibrary.ts   6 species, instanced planting
-        ├── campusPlanting.ts      the planting table + auditPlanting()
-        ├── SceneOptimizer.ts      static-batch merger (draw-call reduction)
-        ├── WalkableWorldPhysics.ts  flat slabs / ramps / wall AABBs
-        └── CampusBuilder.ts       the orchestrator that assembles everything
-```
-
-### Build order (in `CampusBuilder.build`)
-```
-ground zones → RoadNetwork → walls & gates → sports/Lal Chowk → north blocks
-→ 1969 spine (library, CSE, Electrical, ECE) → SW (B12 cafeteria, bank, CCSD)
-→ central (Shakuntalam, workshops, C.V. Raman) → east (labs, hostels)
-→ 300 m context → vegetation → SceneOptimizer
-```
-
-### Coordinate system
-* **Metres. Y up. Z+ is south, X+ is east.** The Main Avenue runs along **Z = −24**.
-* Buildings are axis-aligned rectangles `[minX, minZ, maxX, maxZ]`.
-* Campus perimeter walls sit at `X ≈ ±173`, `Z = −120` and `Z = +114.5`.
-* Player spawn: `[-184, 1.70, −24]` (just outside Gate 1).
+Every weapon is pure data in [`src/systems/weaponData.ts`](src/systems/weaponData.ts):
+model, real-world length, fire rate, magazine size, damage, spread, pellets, recoil, reload
+time, sound profile and hand pose. To add or tune a weapon, edit that table — no other code.
 
 ---
 
-## 6. The data model (edit these, not the geometry)
+## 🏗️ Architecture
 
-**`src/config/campus2026.ts`** is the single source of truth for footprints:
-
-```ts
-{ id: 'B09', shortLabel: 'Central Library', rect: [-84, -12, -24, 14], floors: 3, ... }
+```mermaid
+flowchart TD
+    A[index.html<br/>HUD + overlays] --> M[src/main.ts<br/>bootstrap and render loop]
+    M --> P[PlayerSandboxController<br/>movement, physics, fly]
+    M --> R[CharacterRig<br/>body, clips, aim overlays]
+    M --> W[WeaponSystem<br/>fire, tracers, recoil, grenade]
+    M --> D[DestructionSystem<br/>glass, lights, walls, blasts]
+    M --> F[PostFX + AdaptiveQuality<br/>SMAA, AO, bloom, grade, tiers]
+    M --> S[main.ts → applyRealtimeSky<br/>IST sky, sun, light colour]
+    M --> C[CampusBuilder<br/>assembles the world]
+    C --> B[config/campus2026<br/>footprints, gates]
+    C --> RD[RoadNetwork<br/>corridors, kerbs, markings]
+    C --> GZ[groundZones<br/>surface rectangles]
+    C --> BG[buildings/*<br/>B12 and other blocks]
+    C --> V[VegetationLibrary + campusPlanting<br/>6 species, planting audit]
+    C --> CT[CityContext<br/>300 m city ring]
+    C --> SM[StaticMerge / SceneOptimizer<br/>merge static meshes by material]
+    B --> PH[WalkableWorldPhysics<br/>slabs, ramps, walls, BVH]
 ```
 
-**`src/world/RoadNetwork.ts`** defines `VERIFIED_ROADS_2026` as `RoadSpec` objects: corridor rect,
-surface (`asphalt` | `paver` | `concrete`), and per-side `kerbs` / `planters` / `drains`,
-plus `centreLine`, `zebra`, `speedBreakers`, `parking`, `footpathStyle`.
-The builder **subtracts solid building footprints** from each corridor before drawing, so a road
-can never be rendered through a wall. Footpaths/planters/markings are generated per surviving piece.
-
-**`src/world/campusPlanting.ts`** is the planting table. `auditPlanting()` checks every tree
-against buildings, road corridors and paved aprons.
-
-When you change a footprint, **re-run `npm run audit`** — it catches trees inside buildings,
-roads through buildings, orphaned roads and overlapping buildings.
-
----
-
-## 7. Performance
-
-`SceneOptimizer` runs at the end of `build()` and merges all static meshes by material,
-baking world transforms. Current numbers:
+### Source map
 
 ```
-17,179 source meshes → 701 batches → 739 draw calls → 364k triangles
+src/
+├── main.ts                     bootstrap: renderer, HDR environment, lights, IST sky,
+│                               HUD, input glue, __ymcaWorld debug hook, render loop
+├── config/
+│   ├── campus2026.ts           VERIFIED_BUILDINGS_2026 (B01–B23), gates, campus origin
+│   └── assets.ts               assetUrl() + 14 landmark teleport bookmarks
+├── player/
+│   ├── PlayerSandboxController.ts   pointer-lock movement, gravity, step-up, fly
+│   └── CharacterRig.ts         character clips, aim/fire overlays, both-hand grip
+├── systems/
+│   ├── weaponData.ts           data table for all 9 slots
+│   ├── WeaponSystem.ts         load, scale, fire, recoil, tracers, smoke, shells, grenade
+│   ├── FPSArms.ts              first-person arm helper
+│   └── DestructionSystem.ts    destructibles, bullet hits, wall shatter, BlastFx
+├── world/
+│   ├── CampusBuilder.ts        build orchestrator
+│   ├── buildings/              ShriKrishnaBhawan, VishwakarmaBhawan, MechanicalCivilBlock,
+│   │                           MechCivilCourt, Bakery
+│   ├── MaterialLibrary.ts      PBR materials and measured colours
+│   ├── PbrTextures.ts          texture library and surface mapping
+│   ├── RoadNetwork.ts          road data and clearance-aware builder
+│   ├── campusPlanting.ts       planting table and audit
+│   ├── groundZones.ts          ground surface rectangles
+│   ├── VegetationLibrary.ts    6 tree species, instanced planting
+│   ├── PropLibrary.ts / PropLod.ts   GLTF props and detail levels
+│   ├── BuildingKit.ts          enterable buildings: facades, stairs, walkable slabs
+│   ├── StaticMerge.ts / SceneOptimizer.ts   draw-call reduction
+│   ├── SkyDome.ts              sky dome shader
+│   ├── PostFX.ts               SMAA, N8AO, bloom, colour grade
+│   ├── AdaptiveQuality.ts      frame governor and quality tiers
+│   ├── CityContext.ts          300 m surrounding city
+│   ├── WalkableWorldPhysics.ts slabs, ramps, wall boxes, raycasting
+│   └── SurfaceDetail.ts, BlockRegistry.ts, rectMath.ts
+└── audio/SoundFX.ts            synthesised gunshots, glass, masonry, explosion
 ```
 
-(Without it: 17k draw calls, which is what made the preview stutter.)
+### Technology stack
 
-Optimiser skips: meshes with `userData.destructibleId` (destructibles), `userData.noMerge`
-(animated props such as ceiling fans), `InstancedMesh`, and multi-material meshes.
-**If you add a new interactive or animated object, flag it `userData.noMerge = true`.**
+| Layer | Choice |
+| --- | --- |
+| Renderer | [Three.js](https://threejs.org/) r186, WebGL 2 |
+| Language / build | TypeScript 7, Vite 8 |
+| Post-processing | `postprocessing`, `n8ao` |
+| Raycasting | `three-mesh-bvh` |
+| Fracture | `@dgreenheck/three-pinata` |
+| Screenshot capture | `playwright-core` |
+| Art | Poly Haven CC0 textures, HDRIs and models |
+
+### Coordinate system and data model
+
+- Metres, **Y up**, **Z+ south**, **X+ east**.
+- Main Avenue runs along **Z = −24**. Campus walls sit at **X ≈ ±173**, **Z = −120** and **Z = +114.5**.
+- Player spawn: `[-184, 1.70, −24]`, just outside Gate 1.
+- A building is an axis-aligned rectangle `[minX, minZ, maxX, maxZ]` in `src/config/campus2026.ts`.
+
+**Edit data, not geometry.** Change the footprint in `campus2026.ts` and the builder follows.
+Roads are cut around footprints in `RoadNetwork.ts`; trees are placed and checked by
+`campusPlanting.ts`. After any footprint change, run `npm run audit`.
+
+**B12 Shri Krishna Bhawan was moved 5 m back (north)** on request, to match its real
+position 5 m from the road. The shift lives in four places that must change together:
+
+| File | Value |
+| --- | --- |
+| `src/config/campus2026.ts` | B12 rect `[-150, -6, -130, 32]` |
+| `src/world/buildings/ShriKrishnaBhawan.ts` | `minZ -6`, `maxZ 32` |
+| `src/world/CampusBuilder.ts` | `furnishCafeteria(-149, -131, -6, 32, …)` |
+| `src/world/campusPlanting.ts` | `clearOfB12` z `-15 … 41` |
+
+### Build order (`CampusBuilder.build`)
+
+```
+ground zones → roads → walls and gates → sports and Lal Chowk → north blocks
+→ 1969 spine → SW block (B12 canteen, bank, CCSD) → central block → east block
+→ 300 m city → vegetation → static merge
+```
+
+### Real-time sky
+
+`applyRealtimeSky()` in `main.ts` computes the sun altitude from the live IST clock
+(latitude 28.41° N, longitude correction for Faridabad). Sky dome, sun light, hemisphere
+light and fog colours blend through dawn, day, sunset and night, and refresh once a minute.
+Pressing **T** pins a manual time of day and turns the automatic cycle off until you switch
+it back.
+
+### Performance
+
+`SceneOptimizer` merges every static mesh by material at the end of the build, baking world
+transforms. That cuts roughly 17,000 source meshes to ~800 draw calls. Anything animated or
+interactive must set `userData.noMerge = true` so it stays separate.
+
+`AdaptiveQuality` watches frame time and moves between quality tiers to hold the target
+frame rate. The target is 30 fps by default and can be changed with `?fps=60`.
+
+### Debug switches
+
+Both servers accept the same URL switches, so experiments need no code change:
+
+| Switch | Effect |
+| --- | --- |
+| `?shadows=0` | Turn off the sun shadow map |
+| `?quality=fast` / `balanced` / `high` | Pin a quality tier |
+| `?fps=60` | Change the frame target from 30 to 60 |
+| `?fp=1` | Start in first-person debug camera |
+| `?capture=1&dpr=1` | Screenshot mode: HUD hidden, fixed pixel ratio |
+| `?perf` | Draw-call and frame-time overlay |
+| `?tod=night` | Start at night |
+| `?flat=1` | Strip normal-map relief |
+| `?nmul=<n>` | Scale normal-map strength |
+| `?stair=west` | Inspect the west stair geometry |
+
+In the browser console, `__ymcaWorld` exposes `scene`, `camera`, `renderer`, `player`,
+`physics`, `weapons`, `postFx`, `quality(tier)`, `captureMode` and
+`await __ymcaWorld.measure(180)` for a frame-time sample.
 
 ---
 
-## 8. Reference material
+## 🎨 Design rules
 
-| Location | What |
-|---|---|
-| `../reference-screenshots/` | **33 stills from the user's own walkthrough** — the colour ground truth |
-| `../docs/palette_from_reference.png` | measured colour swatches + the tint used in code |
-| `reference-images/` | photo pack, grouped by exteriors/interiors/gates |
-| `map-data/` | OSM + Esri satellite ortho, labelled plan |
-| `game-assets/` | 33 in-use CC0 PBR textures + GLTF props (Poly Haven) |
+These rules came from direct user corrections. They are not optional.
 
-Measured values (sample the images yourself before trusting these):
+1. **Never invent content.** No signs, shops, boards or props that are not in the reference material.
+2. **Measure colours, do not guess.** Sample the reference images and use the measured value.
+3. **Ground is zoned.** Use explicit surface rectangles in `groundZones.ts`.
+4. **Trees must not all look the same.** Six species with distinct shapes.
+5. **Roads need context.** Kerbs, footpaths, drains, planters and markings — and every road must connect.
+6. **The canteen is the ground floor of B12**, not a separate building.
+7. **Movement matches GTA V.** Walk 1.6, jog 4.4, sprint 7.4 m/s.
+8. **Sky is real-time IST**, not a fixed preset.
+9. **FPS counter stays bottom-left.**
+10. **30 fps target**, 5173 for dev and 4173 for production.
 
-| surface | measured | code |
-|---|---|---|
-| 1969 red brick | `rgb(168,80,64)` H9 S0.62 V0.66 | `0xb05a48` |
-| compacted earth | `rgb(135,106,83)` | `0xa88a6e` |
-| terracotta paver | `rgb(136,103,92)` | `makeTiledPaver()` |
-| lawn / verge | `rgb(69,85,46)` H85 S0.44 V0.31 | `0x5f7040` |
-| road asphalt | `rgb(142,139,138)` | `makeAsphaltMaterial()` |
-| cream cladding | `rgb(193,189,177)` | `0xd8d2c4` |
+### Measured colours
 
-The authoritative walkthrough video is **https://youtu.be/oIGq-rKp_b0** — Gate 1 → Main Avenue →
-Central Library → 1969 spine → Lal Chowk → Admin → Vivekanand → VC office → girls' hostel →
-Shakuntalam → workshops → C.V. Raman → canteen.
+| Surface | Measured from reference | Code value |
+| --- | --- | --- |
+| 1969 red brick | `rgb(168, 80, 64)` | `0xb05a48` |
+| Compacted earth | `rgb(135, 106, 83)` | `0xa88a6e` |
+| Terracotta paver | `rgb(136, 103, 92)` | `makeTiledPaver()` |
+| Lawn / verge | `rgb(69, 85, 46)` | `0x5f7040` |
+| Road asphalt | `rgb(142, 139, 138)` | `makeAsphaltMaterial()` |
+| Cream cladding | `rgb(193, 189, 177)` | `0xd8d2c4` |
 
----
-
-## 9. Known limitations
-
-* Upper floors above the 2nd floor are visual only (walkable slabs registered on GF + 1F).
-* Material count is high (693 unique), so batching is capped at ~700 draw calls.
-* Geometry is mostly authored from primitives in TypeScript. **Moving to Blender-authored GLB
-  meshes (see §3.3) is the main quality upgrade available.**
-* No headless visual regression is possible in this sandbox (§3.1).
+Full swatches: [`docs/colour_measurements_v2.json`](docs/colour_measurements_v2.json) and
+[`docs/B12_MEASURED_COLOURS.json`](docs/B12_MEASURED_COLOURS.json).
 
 ---
 
-## 10. Asset storage
+## 📁 Repository structure
 
-Large, currently-unused assets are kept out of the workspace to stay under the snapshot cap.
-See `../links.txt` for where they live and how to restore them.
+```
+.
+├── AGENTS.md                  zero-context guide for AI agents and new developers
+├── README.md                  this file
+├── START_HERE.md              short legacy handoff note
+├── index.html                 page, HUD and overlay markup
+├── vite.config.ts             dev/preview servers and the asset middleware
+├── package.json               scripts and dependencies
+├── src/                       game source (see source map above)
+├── game-assets/               CC0 models, textures, HDRIs (not in git, ~128 MB)
+├── docs/                      screenshots, research notes, colour measurements, campus plan
+├── diag/                      capture and inspection scripts (r26 … r41 and helpers)
+├── diag-*.mjs                 standalone diagnostic probes
+├── tools/                     audit, asset pull, render and helper scripts
+├── preview/                   small before/after preview images
+├── media/                     render notes and manifest
+└── .github/workflows/         manual render workflow for visual checks
+```
+
+---
+
+## ✅ Current status and roadmap
+
+**Working in the current build**
+
+- Verified campus with 23 buildings, roads, planting, interiors and walkable stairs.
+- Real-time IST sky, PBR materials and post-processing.
+- Third-person character with GTA V movement speeds and a two-hand weapon grip.
+- 9-slot weapon system with visible firing effects, audio, destructible glass, lights and walls.
+- Frag grenade with a full blast effect.
+- Minimap, teleport bookmarks, FPS meter, adaptive quality and debug switches.
+- 5173 dev server and 4173 production preview.
+
+**In progress / known limits**
+
+- **Red box on the lawn** — the user asked to remove a low red box shown in a photo. It is
+  still not located: the static merge makes single props hard to find. Waiting for its
+  in-game coordinates.
+- **Gun grip** — the pistol sits near the fingertips; the support hand is slightly behind
+  the grip. Tuning lives in `CharacterRig.ts` (`GUN_OUT_FWD`, `GUN_OUT_DOWN`).
+- **Live verification** — the walk/sprint clips, explosion, tracers and sky cycle have only
+  been checked in still captures and code, not yet in live play.
+- **Frame rate on real hardware** — not yet measured; the adaptive governor's tiers may
+  need tuning once real numbers are in.
+- Upper floors above the second floor are visual only.
+- Geometry is mostly procedural TypeScript; moving buildings to authored GLB meshes is the
+  next quality step.
+
+---
+
+## 🖼️ Reference material and credits
+
+- **Campus ground truth:** walkthrough video, official campus map board, photo pack, OSM and
+  satellite extracts, and 33 walkthrough stills supplied by the user.
+- **Art and models:** [Poly Haven](https://polyhaven.com/) — CC0.
+- **Character body:** `sam.glb`, CC0.
+- **Weapon models:** Poly Haven / Kenney kit, CC0. Licence files are inside `game-assets/`.
+
+Licence files are kept beside the assets. Check them before redistributing any new asset.
+
+---
+
+<div align="center">
+
+**Made for the YMCA Faridabad campus.** · [Report an issue](https://github.com/hackerlemonaru/ymca-campus-game/issues) · [Agent guide](AGENTS.md)
+
+</div>
