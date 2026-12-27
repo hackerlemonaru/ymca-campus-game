@@ -20,8 +20,10 @@ with a full explosion effect, a real-time IST sky, and an FPS counter.
 There are **no missions, no quests, no objectives**. It is a sandbox.
 
 - Repo: https://github.com/hackerlemonaru/ymca-campus-game (remote `origin`, branch `main`)
-- Old repo kept for history: `old-origin` → ymca-faridabad-3d-world
+- Old repo kept for history: `old-origin` → https://github.com/hackerlemonaru/ymca-faridabad-3d-world
+- Live build: https://ymca.aryandevv.space (HF Space `crazylemonade/ymca-3d-world`, Worker https://ymca-game.jc-bose.workers.dev/, mirror https://ymca-3d-world.vercel.app)
 - Dev URL: http://localhost:5173 · Prod preview URL: http://localhost:4173
+- Every asset link, HF resource and mirror: see §6.3
 - The user is on Windows and runs the game on localhost.
 
 ---
@@ -201,26 +203,130 @@ were a large pain point — do not change stair geometry casually.
 
 ---
 
-## 6. Assets — NOT in git
+## 6. Assets, links and mirrors
 
 `game-assets/` is about 128 MB and is git-ignored. `map-data/` and `reference-images/` are
 also ignored and are **not present** in this workspace. A fresh clone runs but shows missing
-textures and models until assets are put back in:
+textures and models until assets are put back in.
 
-- `game-assets/characters/sam.glb` — player body
-- `game-assets/weapons/realistic_guns/*.glb` — guns
-- `game-assets/textures_pbr/<set>/` — 36 CC0 PBR sets (Poly Haven)
-- `game-assets/textures_hdri/` — sky HDRIs
-- `game-assets/props/` — furniture, trees, vehicles props
+### 6.1 What is in `game-assets/`
 
-How assets are served: `vite.config.ts` adds a middleware that streams `/game-assets`,
-`/map-data` and `/reference-images` from the project folder first, then from the parent
-folder, and copies them into `dist/` on build. There is no `public/` folder and you must not
-create one. If you clone elsewhere, copy `game-assets/` into the project root.
-`tools/assets_pull.sh` and `tools/hf_assets_pull.py` restore assets from the authoring
-workspace cache or a Hugging Face mirror (needs `HF_TOKEN`; not set here).
+| Path | Contents | Used by |
+| --- | --- | --- |
+| `game-assets/characters/sam.glb` | Rigged player body, CC0 (Innerscene / MakeHuman). `LICENSE-sam.txt` sits beside it | `CharacterRig.ts` (`/game-assets/characters/sam.glb`) |
+| `game-assets/characters/` (other GLBs) | Spare bodies and KayKit animation packs (`kaykit_anims/Rig_Medium_*.glb`) | not loaded |
+| `game-assets/weapons/realistic_guns/*.glb`, `*.gltf` | Poly Haven firearms. Slot 1 = `service_pistol.gltf` (has loose `bullet` and `magazine` nodes); slots 2–8 = `Revolver_4.glb`, `SubmachineGun_1.glb`, `Shotgun_1.glb`, `AssaultRifle_1.glb`, `AssaultRifle2_1.glb`, `bolt.gltf`, `Bullpup_1.glb`; slot 9 = `grenade-a.glb` | `weaponData.ts`, `WeaponSystem.ts` |
+| `game-assets/weapons/grenade-a.glb`, `blaster-*.glb` | Grenade model and a Kenney blaster kit (`weapons/LICENSE-CC0.txt`) | slot 9 |
+| `game-assets/textures_pbr/<set>/` | 36 CC0 PBR sets, each with `albedo.webp`, `normal.webp`, `rough.webp` (or ARM) | `PbrTextures.ts` `MATERIAL_TO_TEXTURE` |
+| `game-assets/textures_hdri/` | Sky HDRIs (`*_puresky_1k.hdr`, etc.) and 1k texture maps | `main.ts` HDR environment |
+| `game-assets/props/` | `furniture/`, `nature/`, `trees/`, `vehicles/`, `ph_models/` | `PropLibrary.ts`, `VegetationLibrary.ts` |
+| `map-data/` | OSM and satellite extracts used once to place the campus (not needed at runtime) | — |
+| `reference-images/` | Photo pack. Only `01_gates_and_300m_outside/02_official_physical_campus_map_board.jpg` is loaded at runtime (the map kiosk) | `index.html` / `assets.ts` |
 
-Files starting with `LICENSE` inside asset folders are the CC0 licences — keep them.
+Some texture sets used in code: `plaster_fine`, `plaster_worn`, `brick_weathered`,
+`concrete_cast`, `asphalt`, `paver_aged`, `paver_grey`, `paver_block`, `paver_slab`, `soil`,
+`grass`, `gravel`, `wood_planks`, `metal_painted`, `metal_rusted`, `granite`, `corrugated_rust`.
+The full list is `MATERIAL_TO_TEXTURE` in `src/world/PbrTextures.ts`.
+Prefix rules there: `!name` = neutralise the albedo, `#name` = keep the authored colour and
+multiply it by the scan. Without `#`, `apply()` sets the material colour to white and every
+hex value written for that surface is thrown away.
+
+### 6.2 How assets are served
+
+`vite.config.ts` adds a middleware that streams `/game-assets`, `/map-data` and
+`/reference-images` from the project folder first, then from the parent folder, and copies
+them into `dist/` on build. There is no `public/` folder and you must not create one. If you
+clone elsewhere, copy `game-assets/` into the project root. Files starting with `LICENSE`
+inside asset folders are the CC0 licences — keep them.
+
+### 6.3 Links
+
+**Code and hosting**
+
+| What | Link |
+| --- | --- |
+| New repo (`origin`, `main`) | https://github.com/hackerlemonaru/ymca-campus-game |
+| Old repo (kept as `old-origin`) | https://github.com/hackerlemonaru/ymca-faridabad-3d-world |
+| Issues | https://github.com/hackerlemonaru/ymca-campus-game/issues |
+| CI render workflow (manual) | `.github/workflows/render.yml` — renders stills into `media/renders/` on a GitHub runner |
+| Dev server | http://localhost:5173 |
+| Production preview | http://localhost:4173 |
+| Canonical live site (HF Space) | https://ymca.aryandevv.space |
+| HF Space static origin | https://crazylemonade-ymca-3d-world.static.hf.space/index.html |
+| Cloudflare Worker in front of the Space | https://ymca-game.jc-bose.workers.dev/ (code: `workers/ymca-game.js`) |
+| Vercel mirror | https://ymca-3d-world.vercel.app |
+| Review renders on the Space | https://crazylemonade-ymca-3d-world.static.hf.space/renders/ |
+| Capture endpoint | https://ymca.aryandevv.space/capture/ |
+
+Allowed hosts in `vite.config.ts` include `.trycloudflare.com` and `.aryandevv.space`, so a
+Cloudflare tunnel to the laptop works (`tools/inspect_tunnel.ps1`, `tools/laptop.py` uses
+`laptop.aryandevv.space`). Set `VITE_HMR_HOST` to the tunnel host to make live reload work
+through it.
+
+**Hugging Face** (account `crazylemonade`)
+
+| Resource | ID | Link | Holds |
+| --- | --- | --- | --- |
+| Space (static) | `crazylemonade/ymca-3d-world` | https://huggingface.co/spaces/crazylemonade/ymca-3d-world | The built game, `game-assets/`, `reference-images/`, and `renders/` (published review stills) |
+| Bucket | `crazylemonade/storage` | https://huggingface.co/buckets/crazylemonade/storage | Bulk analysis media: video frame dumps, contact sheets, detail crops, archived assets (309 files, ~76 MB). File list with byte sizes: `media/REMOTE_MANIFEST.txt` |
+| Dataset (private) | `crazylemonade/ymca-3d-assets` | https://huggingface.co/datasets/crazylemonade/ymca-3d-assets | Archive of heavy non-runtime assets |
+
+Direct file URL pattern for the bucket:
+`https://huggingface.co/buckets/crazylemonade/storage/resolve/<remote-path>?download=true`
+A pull one file: `python3 tools/hf_media_sync.py pull <local/path>`.
+
+HF environment variables (never commit these):
+
+| Variable | Meaning |
+| --- | --- |
+| `HF_TOKEN` | Write token with access to the Space, bucket and dataset |
+| `HF_SPACE` | Overrides the Space id (default `crazylemonade/ymca-3d-world`) |
+| `HF_BUCKET` | Bucket id for `hf_media_sync.py` (default `crazylemonade/storage`) |
+| `HF_REPO` | Dataset id for `upload-to-hf.sh` (default `crazylemonade/ymca-3d-assets`) |
+
+Secrets live in `/home/user/.secrets.env` on the authoring machine (and `/home/user/.secrets.d/`
+for per-service tokens). They are git-ignored (`.secrets.env`, `.secrets.d/`). On this
+Windows workspace they are **not present**, so HF and deploy scripts cannot run as-is — ask
+the user for a token in the shell environment instead of writing it to a file.
+
+**Asset tools**
+
+| Script | What it does |
+| --- | --- |
+| `tools/assets_pull.sh` | Restore `game-assets/` and `reference-images/`: local stash `/tmp/ymca-assets` → git checkout → HF bucket (last resort) |
+| `tools/hf_assets_pull.py` | Pull every missing `game-assets/` and `reference-images/` file from the Space (`--force` re-pulls all). The CI render workflow runs this before building |
+| `tools/hf_media_sync.py` | `push` / `pull <path>` / `list [prefix]` / `index` for analysis media in the HF bucket, and rewrites `media/REMOTE_MANIFEST.txt` |
+| `tools/publish_renders.sh` | Upload `docs/renders/` to the Space under `/renders/` |
+| `tools/upload-to-hf.sh` | Archive heavy non-runtime assets to the `crazylemonade/ymca-3d-assets` dataset, verify byte sizes, then delete the local copy |
+| `tools/hf_space_deploy.sh` | Build, upload `dist/` to the Space, verify the live `index.html` serves the new bundle hash, also checks the Worker URL |
+| `tools/deploy_both.sh` | Build, deploy to the HF Space and Vercel, verify both serve the same bundle hash |
+| `tools/fetch_tree_assets.py`, `tools/texfetch.py`, `tools/ph_fetch.py`, `tools/texcurate.py` | Fetch and curate tree, texture and Poly Haven assets |
+
+**Art sources (all CC0)**
+
+| Source | Used for | Link |
+| --- | --- | --- |
+| Poly Haven | 36 PBR texture sets, HDRIs, props, firearm models | https://polyhaven.com/ · API https://api.polyhaven.com/ |
+| ambientCG | Extra CC0 materials (fetch helper in tools) | https://ambientcg.com/ |
+| Kenney blaster kit | Spare weapon GLBs in `game-assets/weapons/` | https://kenney.nl/assets/blaster-kit |
+| MakeHuman / Innerscene body | `sam.glb` player body | see `game-assets/characters/LICENSE-sam.txt` |
+
+**Reference material**
+
+| What | Where |
+| --- | --- |
+| Walkthrough video (colour ground truth) | https://youtu.be/oIGq-rKp_b0 |
+| 33 walkthrough stills from the user | `../reference-screenshots/` (not in this workspace) |
+| Measured colours | `docs/colour_measurements_v2.json`, `docs/B12_MEASURED_COLOURS.json` |
+| Campus plan drawing | `docs/campus_plan_part1.svg` |
+| Capture checklist | `docs/capture-checklist.html` |
+| Research notes | `docs/RESEARCH-photoreal-and-video-to-3d.md` |
+| Shadow bug analysis | `SHADOW_BUG_ANALYSIS.md` |
+| Two-server setup | `docs/two-servers.md` |
+| README screenshots | `docs/screenshots/` (8 JPGs) |
+| Before/after previews | `preview/` (4 PNGs) |
+| Manifest of remote media | `media/REMOTE_MANIFEST.txt`, notes in `media/README.md` |
+| Legacy handoff note | `START_HERE.md` |
 
 ---
 
